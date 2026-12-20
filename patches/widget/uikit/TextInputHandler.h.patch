@@ -23,7 +23,7 @@ index 5073da48f88c..0ebbbfe54c2b 100644
  class TextEventDispatcher;
  
  // This is the temporary input class. When implementing UITextInpt protocol, we
-@@ -36,29 +43,106 @@ class TextInputHandler final : public TextEventDispatcherListener {
+@@ -36,29 +43,108 @@ class TextInputHandler final : public TextEventDispatcherListener {
                              WidgetKeyboardEvent& aKeyboardEvent,
                              uint32_t aIndexOfKeypress, void* aData) override;
  
@@ -101,6 +101,7 @@ index 5073da48f88c..0ebbbfe54c2b 100644
    bool EmulateKeyboardEvent(uint32_t aKeyCode, KeyNameIndex aKeyNameIndex,
                              char16_t charCode);
 +  KeyEventState* CurrentKeyEvent();
++  bool ResumeScheduledInputKeyEvent(const nsAString* aInsertString);
 +  bool DispatchCurrentKeyDown(bool aProcessedByIME);
 +  bool DispatchCurrentKeyPress();
 +  bool PrepareCurrentKeyForIME();
@@ -131,6 +132,7 @@ index 5073da48f88c..0ebbbfe54c2b 100644
 +
 +  UniquePtr<GeckoKeyboardSupport> mKeyboardSupport;
 +  AutoTArray<UniquePtr<KeyEventState>, 1> mCurrentKeyEvents;
++  UniquePtr<KeyEventState> mScheduledInputKeyEvent;
  };
  
  }  // namespace mozilla::widget
