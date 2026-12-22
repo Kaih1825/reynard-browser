@@ -154,5 +154,42 @@ if "Reynard: no leftover originals" not in text:
 """)
     merger.write_text(text, encoding="utf-8")
 
+# The model also closes a footnote's or a link's tag too late in those languages,
+# which turns a whole sentence into tiny superscript. A translation much longer
+# than the original is out of place: keep it as ordinary text.
+text = merger.read_text(encoding="utf-8")
+if "Reynard: misplaced sentences" not in text:
+    anchor_js = "        if (isNodeTextEmpty(translatedNode) && !isNodeTextEmpty(liveElement)) {\n"
+    assert text.count(anchor_js) == 1
+    text = text.replace(anchor_js, """        // Reynard: misplaced sentences.
+        if (/^(zh|ja|ko)\\b/.test(element.ownerDocument.documentElement.lang)) {
+          const before = liveElement.textContent.trim().length;
+          const after = translatedNode.textContent.trim().length;
+          const footnote = liveElement.tagName === "SUP";
+          if (
+            (footnote && after > before + 4) ||
+            (liveElement.tagName === "A" && after > before * 1.5 + 6)
+          ) {
+            let sentence = translatedNode.textContent;
+            if (footnote) {
+              sentence = sentence.replace(/\\[?\\d*\\]\\s*$/, "");
+            }
+            liveTree.appendChild(element.ownerDocument.createTextNode(sentence));
+            // The model often repeats the footnote further on; show it once.
+            const repeated = translatedNodes.some(
+              (other, i) =>
+                i !== translatedIndex &&
+                getDataset(asElement(other))?.mozTranslationsId === liveElementId
+            );
+            if (footnote && !repeated && !clonedNodes.has(liveElementId)) {
+              liveTree.appendChild(liveElement);
+            }
+            continue;
+          }
+        }
+
+""" + anchor_js)
+    merger.write_text(text, encoding="utf-8")
+
 # Makes Gecko drop its startup cache, which would otherwise keep the old files.
 (root / ".purgecaches").touch()
