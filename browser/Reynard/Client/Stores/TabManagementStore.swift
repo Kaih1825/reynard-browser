@@ -11,7 +11,12 @@ import SQLite3
 import UIKit
 
 final class TabManagementStore {
-    static let shared = TabManagementStore()
+    private static let ordinary = TabManagementStore()
+    static var shared: TabManagementStore {
+        return HiddenProfile.isActive
+            ? HiddenProfile.store { TabManagementStore(profileFolder: HiddenProfile.folderName) }
+            : ordinary
+    }
     
     enum LastTabOverview: String, Codable {
         case regular
@@ -87,7 +92,7 @@ final class TabManagementStore {
     
     // MARK: - Lifecycle
     
-    init(fileManager: FileManager = .default) {
+    init(fileManager: FileManager = .default, profileFolder: String = HiddenProfile.ordinaryFolderName) {
         self.fileManager = fileManager
         
         guard let applicationSupportDirectoryURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
@@ -95,7 +100,7 @@ final class TabManagementStore {
         }
         
         let directoryURL = applicationSupportDirectoryURL
-            .appendingPathComponent("AppData", isDirectory: true)
+            .appendingPathComponent(profileFolder, isDirectory: true)
             .appendingPathComponent("TabManagement", isDirectory: true)
         self.storage = StorageURLs(
             directoryURL: directoryURL,

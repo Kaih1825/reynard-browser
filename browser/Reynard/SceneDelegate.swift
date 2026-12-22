@@ -43,9 +43,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         
         BrowserWindowManager.shared.activate(browserWindow)
         browserWindow.sceneDidBecomeActive()
+        HiddenProfile.sceneDidBecomeActive()
     }
     
     func sceneWillResignActive(_ scene: UIScene) {
+        HiddenProfile.sceneWillResignActive()
         browserWindow?.sceneWillResignActive()
     }
     
@@ -63,6 +65,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
     
     func sceneDidEnterBackground(_ scene: UIScene) {
+        HiddenProfile.exit()
         browserWindow?.setForeground(false)
     }
     

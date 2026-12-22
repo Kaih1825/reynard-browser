@@ -34,6 +34,7 @@ final class SystemMediaSession: MediaSessionDelegate {
         var artworkTask: URLSessionDataTask?
         var playbackState = PlaybackState.none
         var isLiveStream = false
+        var isHidden: Bool { session?.sessionContextID != nil }
         
         init(session: GeckoSession) {
             self.session = session
@@ -132,7 +133,7 @@ final class SystemMediaSession: MediaSessionDelegate {
         state.nowPlayingInfo[MPMediaItemPropertyAlbumTitle] = metadata.album ?? ""
         
         if activeSession === session {
-            nowPlayingCenter.nowPlayingInfo = state.nowPlayingInfo
+            publish(state)
         }
         
         state.artworkTask?.cancel()
@@ -148,7 +149,7 @@ final class SystemMediaSession: MediaSessionDelegate {
                     state.artworkTask = nil
                     state.nowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
                     if self.activeSession === state.session {
-                        self.nowPlayingCenter.nowPlayingInfo = state.nowPlayingInfo
+                        self.publish(state)
                     }
                 }
             }
@@ -184,7 +185,7 @@ final class SystemMediaSession: MediaSessionDelegate {
         playbackHistory.removeAll { $0 == identifier }
         
         if activeSession === session {
-            nowPlayingCenter.nowPlayingInfo = state.nowPlayingInfo
+            publish(state)
             apply(state.features)
         }
         notifyPlaybackStateChanged(for: session)
@@ -241,7 +242,7 @@ final class SystemMediaSession: MediaSessionDelegate {
         sessionState.nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = state.playbackRate
         
         if activeSession === session {
-            nowPlayingCenter.nowPlayingInfo = sessionState.nowPlayingInfo
+            publish(sessionState)
             apply(sessionState.features)
         }
     }
@@ -253,6 +254,10 @@ final class SystemMediaSession: MediaSessionDelegate {
         if activeSession === session {
             apply(features)
         }
+    }
+    
+    private func publish(_ state: SessionState) {
+        nowPlayingCenter.nowPlayingInfo = state.isHidden && HiddenProfile.hidesMedia ? nil : state.nowPlayingInfo
     }
     
     private func state(for session: GeckoSession) -> SessionState {
@@ -278,7 +283,7 @@ final class SystemMediaSession: MediaSessionDelegate {
     
     private func activate(_ session: GeckoSession, state: SessionState) {
         activeSession = session
-        nowPlayingCenter.nowPlayingInfo = state.nowPlayingInfo
+        publish(state)
         apply(state.features)
     }
     

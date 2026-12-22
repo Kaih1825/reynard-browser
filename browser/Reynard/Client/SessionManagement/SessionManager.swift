@@ -10,6 +10,8 @@ import GeckoView
 import UIKit
 
 final class SessionManager {
+    /// Set for the window of the hidden profile, which is created while it is active.
+    private let contextID: String? = HiddenProfile.isActive ? HiddenProfile.contextID : nil
     struct SessionHandoff {
         let pageBackgroundColor: UIColor?
         let websiteModeOverrides: [String: Bool]?
@@ -57,7 +59,9 @@ final class SessionManager {
         let session = GeckoSession(
             settings: sessionSettings.settings(for: url, tabID: tabID),
             isPrivateMode: isPrivate,
-            isAddonPopup: isAddonPopup
+            isAddonPopup: isAddonPopup,
+            // Add-on pages keep their one storage in both profiles.
+            sessionContextID: isAddonPopup ? nil : contextID
         )
         bindDelegates(to: session, delegates: delegates)
         

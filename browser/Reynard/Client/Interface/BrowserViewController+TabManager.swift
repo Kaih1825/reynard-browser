@@ -313,6 +313,7 @@ private extension BrowserViewController {
     /// and non-web pages are never offered.
     func updateHandoffActivity(for tab: Tab) {
         guard !tab.isPrivate,
+              !HiddenProfile.isActive,
               let url = tab.url.flatMap(URL.init(string:)),
               ["http", "https"].contains(url.scheme?.lowercased()) else {
             userActivity?.invalidate()

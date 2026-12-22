@@ -23,7 +23,12 @@ struct SiteSettingsRecord {
 }
 
 final class SiteSettingsStore {
-    static let shared = SiteSettingsStore()
+    private static let ordinary = SiteSettingsStore()
+    static var shared: SiteSettingsStore {
+        return HiddenProfile.isActive
+            ? HiddenProfile.store { SiteSettingsStore(profileFolder: HiddenProfile.folderName) }
+            : ordinary
+    }
     
     private enum Constants {
         static let databaseName = "SiteSettings"
@@ -49,7 +54,7 @@ final class SiteSettingsStore {
     
     // MARK: - Lifecycle
     
-    init(fileManager: FileManager = .default) {
+    init(fileManager: FileManager = .default, profileFolder: String = HiddenProfile.ordinaryFolderName) {
         self.fileManager = fileManager
         
         guard let applicationSupportDirectoryURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
@@ -57,7 +62,7 @@ final class SiteSettingsStore {
         }
         
         let directoryURL = applicationSupportDirectoryURL
-            .appendingPathComponent("AppData", isDirectory: true)
+            .appendingPathComponent(profileFolder, isDirectory: true)
             .appendingPathComponent("SiteSettings", isDirectory: true)
         
         self.storage = StorageURLs(

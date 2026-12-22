@@ -579,7 +579,13 @@ final class BrowserViewController: UIViewController {
             }
         }
         browserChrome.onTabOverview = { [weak self] in
-            self?.setTabOverviewVisible(true, animated: true)
+            guard HiddenProfile.isActive else {
+                self?.setTabOverviewVisible(true, animated: true)
+                return
+            }
+            HiddenProfile.tabsButtonTapped { [weak self] in
+                self?.setTabOverviewVisible(true, animated: true)
+            }
         }
         browserChrome.onOverlayDismiss = { [weak self] in
             self?.toolbarController.reset()

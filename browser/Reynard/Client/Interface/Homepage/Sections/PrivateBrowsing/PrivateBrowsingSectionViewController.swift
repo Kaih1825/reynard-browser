@@ -99,6 +99,7 @@ final class PrivateBrowsingSectionViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         configureView()
+        HiddenProfileTapTrigger.install(on: view, target: titleLabel)
         updateContentInsets()
         updateVisibility()
     }

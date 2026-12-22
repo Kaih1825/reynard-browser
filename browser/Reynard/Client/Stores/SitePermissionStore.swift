@@ -113,7 +113,12 @@ enum SitePermissionAction: String {
 }
 
 final class SitePermissionStore {
-    static let shared = SitePermissionStore()
+    private static let ordinary = SitePermissionStore()
+    static var shared: SitePermissionStore {
+        return HiddenProfile.isActive
+            ? HiddenProfile.store { SitePermissionStore(profileFolder: HiddenProfile.folderName) }
+            : ordinary
+    }
     
     private struct StorageURLs {
         let directoryURL: URL
@@ -129,7 +134,7 @@ final class SitePermissionStore {
     
     // MARK: - Lifecycle
     
-    init(fileManager: FileManager = .default) {
+    init(fileManager: FileManager = .default, profileFolder: String = HiddenProfile.ordinaryFolderName) {
         self.fileManager = fileManager
         
         guard let applicationSupportDirectoryURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
@@ -137,7 +142,7 @@ final class SitePermissionStore {
         }
         
         let directoryURL = applicationSupportDirectoryURL
-            .appendingPathComponent("AppData", isDirectory: true)
+            .appendingPathComponent(profileFolder, isDirectory: true)
             .appendingPathComponent("SitePermissions", isDirectory: true)
         
         self.storage = StorageURLs(

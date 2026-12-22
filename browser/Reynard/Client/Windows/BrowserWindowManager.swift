@@ -64,6 +64,15 @@ final class BrowserWindowManager {
         windows.insert(windows.remove(at: index), at: 0)
     }
     
+    /// The hidden profile's window, which belongs to no scene of its own.
+    func add(_ window: BrowserWindow) {
+        windows.insert(window, at: 0)
+    }
+    
+    func remove(_ window: BrowserWindow) {
+        windows.removeAll { $0 === window }
+    }
+    
     func disconnect(_ window: BrowserWindow) {
         windows.removeAll { $0 === window }
         window.browser.tabManager.discardAllTabs()

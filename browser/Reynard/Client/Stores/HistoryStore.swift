@@ -20,7 +20,12 @@ struct HistorySiteSnapshot: Hashable {
 }
 
 final class HistoryStore {
-    static let shared = HistoryStore()
+    private static let ordinary = HistoryStore()
+    static var shared: HistoryStore {
+        return HiddenProfile.isActive
+            ? HiddenProfile.store { HistoryStore(profileFolder: HiddenProfile.folderName) }
+            : ordinary
+    }
     
     private enum Constants {
         static let databaseName = "History"
@@ -39,7 +44,7 @@ final class HistoryStore {
     
     // MARK: - Lifecycle
     
-    init(fileManager: FileManager = .default) {
+    init(fileManager: FileManager = .default, profileFolder: String = HiddenProfile.ordinaryFolderName) {
         self.fileManager = fileManager
         
         guard let applicationSupportDirectoryURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
@@ -47,7 +52,7 @@ final class HistoryStore {
         }
         
         let directoryURL = applicationSupportDirectoryURL
-            .appendingPathComponent("AppData", isDirectory: true)
+            .appendingPathComponent(profileFolder, isDirectory: true)
             .appendingPathComponent("History", isDirectory: true)
         self.storage = StorageURLs(
             directoryURL: directoryURL,

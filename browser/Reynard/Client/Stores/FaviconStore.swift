@@ -20,7 +20,12 @@ final class FaviconStore {
         let shouldInset: Bool
     }
     
-    static let shared = FaviconStore()
+    private static let ordinary = FaviconStore()
+    static var shared: FaviconStore {
+        return HiddenProfile.isActive
+            ? HiddenProfile.store { FaviconStore(profileFolder: HiddenProfile.folderName) }
+            : ordinary
+    }
     
     private static let expirationDays = 30
     private static let databaseName = "Favicons"
@@ -123,7 +128,7 @@ final class FaviconStore {
     
     // MARK: - Lifecycle
     
-    init(fileManager: FileManager = .default) {
+    init(fileManager: FileManager = .default, profileFolder: String = HiddenProfile.ordinaryFolderName) {
         self.fileManager = fileManager
         
         guard let applicationSupportDirectoryURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
@@ -131,7 +136,7 @@ final class FaviconStore {
         }
         
         let directoryURL = applicationSupportDirectoryURL
-            .appendingPathComponent("AppData", isDirectory: true)
+            .appendingPathComponent(profileFolder, isDirectory: true)
             .appendingPathComponent("Favicons", isDirectory: true)
         
         self.storage = StorageURLs(

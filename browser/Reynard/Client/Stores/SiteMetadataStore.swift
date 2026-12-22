@@ -26,7 +26,12 @@ struct SiteMetadataRecord: Codable {
 }
 
 final class SiteMetadataStore {
-    static let shared = SiteMetadataStore()
+    private static let ordinary = SiteMetadataStore()
+    static var shared: SiteMetadataStore {
+        return HiddenProfile.isActive
+            ? HiddenProfile.store { SiteMetadataStore(profileFolder: HiddenProfile.folderName) }
+            : ordinary
+    }
     
     private static let directoryName = "SiteMetadata"
     private static let indexFileName = "SiteMetadataStore"
@@ -76,7 +81,7 @@ final class SiteMetadataStore {
     
     // MARK: - Lifecycle
     
-    init(fileManager: FileManager = .default) {
+    init(fileManager: FileManager = .default, profileFolder: String = HiddenProfile.ordinaryFolderName) {
         self.fileManager = fileManager
         
         guard let applicationSupportDirectoryURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
@@ -84,7 +89,7 @@ final class SiteMetadataStore {
         }
         
         let directoryURL = applicationSupportDirectoryURL
-            .appendingPathComponent("AppData", isDirectory: true)
+            .appendingPathComponent(profileFolder, isDirectory: true)
             .appendingPathComponent(Self.directoryName, isDirectory: true)
         
         self.storage = StorageURLs(

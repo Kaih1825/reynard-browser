@@ -51,7 +51,12 @@ struct BookmarkFolderSnapshot: Hashable {
 }
 
 final class BookmarkStore {
-    static let shared = BookmarkStore()
+    private static let ordinary = BookmarkStore()
+    static var shared: BookmarkStore {
+        return HiddenProfile.isActive
+            ? HiddenProfile.store { BookmarkStore(profileFolder: HiddenProfile.folderName) }
+            : ordinary
+    }
     
     private enum Constants {
         static let databaseName = "Bookmarks"
@@ -96,7 +101,7 @@ final class BookmarkStore {
     
     // MARK: - Lifecycle
     
-    init(fileManager: FileManager = .default) {
+    init(fileManager: FileManager = .default, profileFolder: String = HiddenProfile.ordinaryFolderName) {
         self.fileManager = fileManager
         
         guard let applicationSupportDirectoryURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
@@ -104,7 +109,7 @@ final class BookmarkStore {
         }
         
         let directoryURL = applicationSupportDirectoryURL
-            .appendingPathComponent("AppData", isDirectory: true)
+            .appendingPathComponent(profileFolder, isDirectory: true)
             .appendingPathComponent("Bookmarks", isDirectory: true)
         self.storage = StorageURLs(
             directoryURL: directoryURL,

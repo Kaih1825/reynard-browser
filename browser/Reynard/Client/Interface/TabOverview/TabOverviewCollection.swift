@@ -52,6 +52,9 @@ final class TabOverviewCollection: NSObject {
         view.transform = CGAffineTransform(translationX: -1, y: 0)
         view.isUserInteractionEnabled = false
         view.backgroundView = privateModeIntroView
+        if let fox = privateModeIntroView.subviews.compactMap({ $0 as? UIStackView }).first?.arrangedSubviews.first {
+            HiddenProfileTapTrigger.install(on: view, target: fox)
+        }
         return view
     }()
     
