@@ -11,6 +11,7 @@ struct GeneralSettingsSection {
     enum Row: CaseIterable {
         case addons
         case firefoxSync
+        case webApps
         case browsing
         case search
         case newTab
@@ -33,6 +34,8 @@ struct GeneralSettingsSection {
             return SettingsViewUtils.disclosureCell(title: NSLocalizedString("Add-ons", comment: ""))
         case .firefoxSync:
             return SettingsViewUtils.disclosureCell(title: "Firefox 同步（實驗）")
+        case .webApps:
+            return SettingsViewUtils.disclosureCell(title: "網頁 App（實驗）")
         case .browsing:
             return SettingsViewUtils.disclosureCell(title: NSLocalizedString("Browsing", comment: ""))
         case .search:
@@ -59,6 +62,8 @@ struct GeneralSettingsSection {
             destination = AddonsPreferencesViewController()
         case .firefoxSync:
             destination = FirefoxSyncViewController()
+        case .webApps:
+            destination = WebAppListViewController(style: .insetGrouped)
         case .browsing:
             destination = BrowsingPreferencesViewController()
         case .search:

@@ -55,6 +55,14 @@ final class BrowserWindow {
         rootViewController.screenOrientationController.screenOrientationChanged(to: interfaceOrientation)
     }
     
+    func openWebApp(id: String) {
+        DispatchQueue.main.async { [self] in
+            rootViewController.loadViewIfNeeded()
+            rootViewController.sidebarCoordinator.loadContentIfNeeded()
+            rootViewController.sidebarCoordinator.openWebApp(id: id)
+        }
+    }
+    
     func openExternalURL(_ url: URL) {
         DispatchQueue.main.async { [self] in
             rootViewController.loadViewIfNeeded()
