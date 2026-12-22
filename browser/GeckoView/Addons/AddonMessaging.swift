@@ -21,14 +21,15 @@ public final class AddonMessageSender {
     
     init(
         extensionID: String,
-        session: GeckoSession,
+        session: GeckoSession?,
         url: String?,
         environment: AddonMessageEnvironment,
         isTopLevel: Bool
     ) {
         self.extensionID = extensionID
         self.session = session
-        sessionIdentifier = ObjectIdentifier(session)
+        // Background pages have no session.
+        sessionIdentifier = session.map(ObjectIdentifier.init) ?? ObjectIdentifier(AddonRuntime.self)
         self.url = url
         self.environment = environment
         self.isTopLevel = isTopLevel

@@ -24,3 +24,4 @@ browser/Reynard/ThirdParty/ZIPFoundation/ZIPFoundation.swiftmodule
 
 # Mozilla sync components, fetched by tools/development/build-sync.sh
 browser/MozillaSync/
+browser/ReynardBitwarden/

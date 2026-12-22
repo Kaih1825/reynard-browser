@@ -535,6 +535,7 @@
 					"$(PROJECT_DIR)/Reynard/ThirdParty/idevice",
 					"$(PROJECT_DIR)/Reynard/ThirdParty/ZIPFoundation",
 					"$(PROJECT_DIR)/MozillaSync",
+					"$(PROJECT_DIR)/ReynardBitwarden",
 					"$(PROJECT_DIR)/Reynard/JIT/RPPairing",
 				);
 				MARKETING_VERSION = "$(CURRENT_VERSION)";
@@ -553,6 +554,7 @@
 					"-Wl,-hidden-lidevice_ffi",
 					"-lZIPFoundation",
 					"-lMozillaSync",
+					"-lreynard_bitwarden",
 					"$(PROJECT_DIR)/MozillaSync/GleanStubs.o",
 					"-Wl,-exported_symbol,_*glean_core*",
 					"-Wl,-exported_symbol,__mh_execute_header",
@@ -619,6 +621,7 @@
 					"$(PROJECT_DIR)/Reynard/ThirdParty/idevice",
 					"$(PROJECT_DIR)/Reynard/ThirdParty/ZIPFoundation",
 					"$(PROJECT_DIR)/MozillaSync",
+					"$(PROJECT_DIR)/ReynardBitwarden",
 					"$(PROJECT_DIR)/Reynard/JIT/RPPairing",
 				);
 				MARKETING_VERSION = "$(CURRENT_VERSION)";
@@ -637,6 +640,7 @@
 					"-Wl,-hidden-lidevice_ffi",
 					"-lZIPFoundation",
 					"-lMozillaSync",
+					"-lreynard_bitwarden",
 					"$(PROJECT_DIR)/MozillaSync/GleanStubs.o",
 					"-Wl,-exported_symbol,_*glean_core*",
 					"-Wl,-exported_symbol,__mh_execute_header",

@@ -77,6 +77,10 @@ final class AddonEventRouter: AddonEmbedderDelegate {
         coordinators.forEach { $0.addonController(controller, didCompleteDownloadAt: localFilePath, succeeded: succeeded) }
     }
     
+    func addonController(_ controller: AddonRuntime, didConnectBackgroundPort port: AddonPort) {
+        BitwardenBiometricsBridge.shared.accept(port)
+    }
+    
     func addonController(_ controller: AddonRuntime, createNewTabFor addon: Addon, details: AddonCreateTabDetails, newSessionID: String) -> Bool {
         return activeCoordinator?.addonController(controller, createNewTabFor: addon, details: details, newSessionID: newSessionID) ?? false
     }

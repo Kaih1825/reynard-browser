@@ -14,6 +14,7 @@ enum AddonRuntimeEvent: String, CaseIterable {
     case pageActionOpenPopup = "GeckoView:PageAction:OpenPopup"
     case openOptionsPage = "GeckoView:WebExtension:OpenOptionsPage"
     case newTab = "GeckoView:WebExtension:NewTab"
+    case connect = "GeckoView:WebExtension:Connect"
     case download = "GeckoView:WebExtension:Download"
     case downloadComplete = "GeckoView:WebExtension:DownloadComplete"
     case installPrompt = "GeckoView:WebExtension:InstallPrompt"

@@ -61,6 +61,8 @@ extension AddonRuntime {
         }
         
         switch event {
+        case .connect:
+            return try handleBackgroundConnect(message: message)
         case .browserActionUpdate:
             try await handleActionUpdate(kind: .browser, message: message, session: nil)
             return nil
@@ -128,6 +130,28 @@ extension AddonRuntime {
             }
             return nil
         }
+    }
+    
+    // runtime.connectNative from a background page. Only the port is offered to the app.
+    @MainActor
+    private func handleBackgroundConnect(message: [String: Any?]?) throws -> Bool {
+        let senderPayload = message?["sender"] as? [String: Any?] ?? [:]
+        guard let extensionID = message?["extensionId"] as? String,
+              let nativeApp = message?["nativeApp"] as? String,
+              let portID = PayloadValue.int64(message?["portId"] ?? nil),
+              senderPayload["envType"] as? String == "addon_child" else {
+            throw GeckoHandlerError("Invalid WebExtension port")
+        }
+        let sender = AddonMessageSender(
+            extensionID: extensionID,
+            session: nil,
+            url: senderPayload["url"] as? String,
+            environment: .extensionPage,
+            isTopLevel: true
+        )
+        let port = AddonPort(id: portID, name: nativeApp, sender: sender)
+        delegate?.addonController(self, didConnectBackgroundPort: port)
+        return true
     }
     
     private func handleOpenOptionsPage(message: [String: Any?]?) async throws {
