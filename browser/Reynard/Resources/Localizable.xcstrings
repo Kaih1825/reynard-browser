@@ -29413,6 +29413,28 @@
         }
       }
     },
+    "Search Web" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search Web"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索网页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋網頁"
+          }
+        }
+      }
+    },
     "Search" : {
       "localizations" : {
         "cs" : {

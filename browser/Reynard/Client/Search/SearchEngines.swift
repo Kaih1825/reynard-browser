@@ -39,7 +39,9 @@ enum SearchEngine: String, CaseIterable {
     }
     
     static func destination(for query: String) -> String {
-        let escapedQuery = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        // "&", "=" and "+" would otherwise split or alter the query.
+        let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+"))
+        let escapedQuery = query.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
         return selectedQueryTemplate.replacingOccurrences(of: "%s", with: escapedQuery)
     }
     

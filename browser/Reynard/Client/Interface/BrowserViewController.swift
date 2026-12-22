@@ -52,6 +52,20 @@ final class BrowserViewController: UIViewController {
                 }
                 
                 self.browserChrome.showActionBar(.findInPage(query: query), animated: true)
+            },
+            onSearchWeb: { [weak self] session, query in
+                guard let self,
+                      self.tabManager.selectedTab?.session === session else {
+                    return
+                }
+                
+                let terms = query.components(separatedBy: .newlines).joined(separator: " ")
+                self.tabManager.createTab(
+                    selecting: true,
+                    target: .afterSelected,
+                    url: SearchEngine.destination(for: terms),
+                    loadImmediately: true
+                )
             }
         )
     )

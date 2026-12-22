@@ -16,6 +16,7 @@ final class SelectionActionMenuHostView: UITextView {
     private var menuInteraction: UIInteraction?
     private let onDismissed: (GeckoSession) -> Void
     private let onFindInPage: (GeckoSession, String) -> Void
+    private let onSearchWeb: (GeckoSession, String) -> Void
     
     override var canBecomeFirstResponder: Bool {
         true
@@ -77,10 +78,12 @@ final class SelectionActionMenuHostView: UITextView {
     
     init(
         onDismissed: @escaping (GeckoSession) -> Void,
-        onFindInPage: @escaping (GeckoSession, String) -> Void
+        onFindInPage: @escaping (GeckoSession, String) -> Void,
+        onSearchWeb: @escaping (GeckoSession, String) -> Void
     ) {
         self.onDismissed = onDismissed
         self.onFindInPage = onFindInPage
+        self.onSearchWeb = onSearchWeb
         super.init(frame: .zero, textContainer: nil)
         configureAppearance()
     }
@@ -203,6 +206,18 @@ final class SelectionActionMenuHostView: UITextView {
         onFindInPage(session, selection)
     }
     
+    private func searchWebForSelection() {
+        guard let session,
+              let range = selectedTextRange,
+              let selection = text(in: range),
+              !selection.isEmpty else {
+            return
+        }
+        
+        hideMenu()
+        onSearchWeb(session, selection)
+    }
+    
     private func executeAction(_ commandId: String) {
         guard let session, let actionId else {
             return
@@ -215,6 +230,40 @@ final class SelectionActionMenuHostView: UITextView {
 
 @available(iOS 16.0, *)
 extension SelectionActionMenuHostView: UIEditMenuInteractionDelegate {
+    // The system's web search leaves for Safari, so offer one that stays in Reynard.
+    func editMenuInteraction(
+        _ interaction: UIEditMenuInteraction,
+        menuFor configuration: UIEditMenuConfiguration,
+        suggestedActions: [UIMenuElement]
+    ) -> UIMenu? {
+        var elements = suggestedActions.map(removingSystemWebSearch)
+        guard selectedRange.length > 0 else {
+            return UIMenu(children: elements)
+        }
+        
+        let search = UIAction(title: NSLocalizedString("Search Web", comment: "")) { [weak self] _ in
+            self?.searchWebForSelection()
+        }
+        // Right after the copy/select group, so it shows without paging through the menu.
+        let position = elements.firstIndex { ($0 as? UIMenu)?.identifier == .standardEdit }.map { $0 + 1 } ?? 0
+        elements.insert(UIMenu(options: .displayInline, children: [search]), at: position)
+        return UIMenu(children: elements)
+    }
+    
+    private func removingSystemWebSearch(_ element: UIMenuElement) -> UIMenuElement {
+        guard let menu = element as? UIMenu else {
+            return element
+        }
+        
+        let children = menu.children.filter { child in
+            guard let command = child as? UICommand else {
+                return true
+            }
+            return !NSStringFromSelector(command.action).lowercased().contains("searchweb")
+        }
+        return menu.replacingChildren(children.map(removingSystemWebSearch))
+    }
+    
     func editMenuInteraction(
         _ interaction: UIEditMenuInteraction,
         targetRectFor configuration: UIEditMenuConfiguration
