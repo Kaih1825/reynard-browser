@@ -94,6 +94,7 @@ extension BrowserViewController: TabManagerDelegate {
         }
         
         requestHomepageAddressBarFocus()
+        updateHandoffActivity(for: tab)
     }
     
     func tabManager(_ tabManager: TabManager, didReplaceSelectedSession previousSession: GeckoSession, with replacementSession: GeckoSession) {
@@ -151,6 +152,7 @@ extension BrowserViewController: TabManagerDelegate {
                 updatePageActionButtons()
                 homepageOverlayCoordinator.updatePresentation(animated: true)
                 requestHomepageAddressBarFocus()
+                updateHandoffActivity(for: tab)
             }
             
         case .favicon:
@@ -301,5 +303,26 @@ extension BrowserViewController: TabSessionHandlerDelegate {
         }
         
         downloadsCoordinator.process(response, for: tab)
+    }
+}
+
+// MARK: - Handoff
+
+private extension BrowserViewController {
+    /// Offers the current page to the user's other Apple devices. Private tabs
+    /// and non-web pages are never offered.
+    func updateHandoffActivity(for tab: Tab) {
+        guard !tab.isPrivate,
+              let url = tab.url.flatMap(URL.init(string:)),
+              ["http", "https"].contains(url.scheme?.lowercased()) else {
+            userActivity?.invalidate()
+            userActivity = nil
+            return
+        }
+        
+        let activity = userActivity ?? NSUserActivity(activityType: NSUserActivityTypeBrowsingWeb)
+        activity.webpageURL = url
+        userActivity = activity
+        activity.becomeCurrent()
     }
 }
