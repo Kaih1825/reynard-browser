@@ -135,6 +135,15 @@ extension BrowserViewController: AddressBarDelegate, AddressBarGestureDelegate {
         showFindInPage()
     }
     
+    func addressBarDidRequestTranslation(_ addressBar: AddressBar) {
+        guard let session = tabManager.selectedTab?.session else {
+            return
+        }
+        
+        let translation = UINavigationController(rootViewController: TranslationViewController(session: session))
+        present(translation, animated: true)
+    }
+    
     func addressBarDidRequestReader(_ addressBar: AddressBar) {
         showReader()
     }

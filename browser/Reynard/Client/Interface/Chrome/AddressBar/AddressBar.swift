@@ -15,6 +15,7 @@ protocol AddressBarDelegate: AnyObject {
     func addressBarAddonItems(_ addressBar: AddressBar) -> [AddressBarMenu.AddonItem]
     func addressBar(_ addressBar: AddressBar, didSelectAddon item: AddonMenuItem)
     func addressBarDidRequestFindInPage(_ addressBar: AddressBar)
+    func addressBarDidRequestTranslation(_ addressBar: AddressBar)
     func addressBarDidRequestReader(_ addressBar: AddressBar)
     func addressBarDidRequestPageZoom(_ addressBar: AddressBar)
     func addressBarDidRequestWebsiteModeChange(_ addressBar: AddressBar)
@@ -424,6 +425,13 @@ final class AddressBar: UIView {
             onFindInPage: { [weak self] in
                 guard let self else { return }
                 self.delegate?.addressBarDidRequestFindInPage(self)
+            },
+            onTranslate: { [weak self] in
+                guard let self else { return }
+                self.performAfterMenuDismissal { [weak self] in
+                    guard let self else { return }
+                    self.delegate?.addressBarDidRequestTranslation(self)
+                }
             },
             onPageZoom: { [weak self] in
                 guard let self else { return }

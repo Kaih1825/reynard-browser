@@ -151,6 +151,20 @@ public class GeckoSession {
     }
     public lazy var mediaSession = MediaSession(session: self)
     
+    lazy var translationsHandler = newTranslationsHandler(self)
+    public internal(set) var translationState = PageTranslationState()
+    
+    public func translate(from: String, to: String) async throws {
+        _ = try await dispatcher.query(
+            type: "GeckoView:Translations:Translate",
+            message: ["sourceLanguage": from, "targetLanguage": to]
+        )
+    }
+    
+    public func restoreOriginalLanguage() async throws {
+        _ = try await dispatcher.query(type: "GeckoView:Translations:RestorePage")
+    }
+    
     public func notifyScreenOrientationChanged(to orientation: UIInterfaceOrientation) {
         window?.updateScreenOrientation(orientation.rawValue)
     }
@@ -170,6 +184,7 @@ public class GeckoSession {
         printHandler,
         selectionActionHandler,
         mediaSessionHandler,
+        translationsHandler,
     ]
     
     // MARK: - Lifecycle

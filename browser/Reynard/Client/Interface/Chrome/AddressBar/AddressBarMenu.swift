@@ -59,6 +59,7 @@ enum AddressBarMenu {
         onShowReader: @escaping () -> Void,
         onAddonSelected: @escaping (AddonMenuItem) -> Void,
         onFindInPage: @escaping () -> Void,
+        onTranslate: @escaping () -> Void,
         onPageZoom: @escaping () -> Void,
         onChangeWebsiteMode: @escaping () -> Void,
         onHideToolbar: @escaping () -> Void,
@@ -118,6 +119,9 @@ enum AddressBarMenu {
             }
             pageActions.append(UIAction(title: NSLocalizedString("Find in Page", comment: ""), image: UIImage(named: "reynard.text.page.badge.magnifyingglass")) { _ in
                 onFindInPage()
+            })
+            pageActions.append(UIAction(title: "翻譯網頁", image: UIImage(systemName: "character.bubble")) { _ in
+                onTranslate()
             })
         }
         

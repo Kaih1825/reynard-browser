@@ -114,5 +114,26 @@ if "REYNARD_NATIVE_MESSAGING_ID" not in (modules_dir / "Extension.sys.mjs").read
         check=True,
     )
 
+# Page translation: the engine ships it, but leaves it off. Its support check runs
+# WebAssembly in the app process, which iOS does not allow (translating itself
+# happens in a content process), and it treats only Android as having no desktop
+# tab strip.
+parent = next(root.rglob("TranslationsParent.sys.mjs"))
+text = parent.read_text()
+if "Reynard: translations on iOS" not in text:
+    text = text.replace('AppConstants.platform === "android"', '["android", "ios"].includes(AppConstants.platform)')
+    text = text.replace('AppConstants.platform !== "android"', '!["android", "ios"].includes(AppConstants.platform)')
+    marker = "  static getIsTranslationsEngineSupported() {\n"
+    assert text.count(marker) == 1
+    text = text.replace(marker, marker + """    // Reynard: translations on iOS.
+    if (AppConstants.platform === "ios") {
+      return true;
+    }
+""")
+    parent.write_text(text)
+text = prefs.read_text()
+if "browser.translations.enable" not in text:
+    prefs.write_text(text + 'pref("browser.translations.enable", true);\n')
+
 # Makes Gecko drop its startup cache, which would otherwise keep the old files.
 (root / ".purgecaches").touch()

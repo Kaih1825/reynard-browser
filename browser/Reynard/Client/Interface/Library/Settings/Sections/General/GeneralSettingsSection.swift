@@ -12,6 +12,7 @@ struct GeneralSettingsSection {
         case addons
         case firefoxSync
         case webApps
+        case translation
         case hiddenProfile
         case browsing
         case search
@@ -37,6 +38,8 @@ struct GeneralSettingsSection {
             return SettingsViewUtils.disclosureCell(title: "Firefox 同步（實驗）")
         case .webApps:
             return SettingsViewUtils.disclosureCell(title: "網頁 App（實驗）")
+        case .translation:
+            return SettingsViewUtils.disclosureCell(title: "翻譯")
         case .hiddenProfile:
             return SettingsViewUtils.disclosureCell(title: "隱藏 Profile")
         case .browsing:
@@ -67,6 +70,8 @@ struct GeneralSettingsSection {
             destination = FirefoxSyncViewController()
         case .webApps:
             destination = WebAppListViewController(style: .insetGrouped)
+        case .translation:
+            destination = TranslationViewController(session: nil)
         case .hiddenProfile:
             destination = HiddenProfilePreferencesViewController()
         case .browsing:
