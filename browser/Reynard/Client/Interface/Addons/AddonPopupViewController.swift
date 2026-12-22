@@ -31,6 +31,8 @@ final class AddonPopupViewController: UIViewController, ContentDelegate, Navigat
     }
     
     private let url: String
+    /// Set when an extension asked for this window (windows.create).
+    private let windowID: String?
     private let sessionManager: SessionManager
     private let openInNewTab: (String) -> Void
     private let createSession: (String, String) -> GeckoSession?
@@ -53,6 +55,7 @@ final class AddonPopupViewController: UIViewController, ContentDelegate, Navigat
     
     init(
         url: String,
+        windowID: String? = nil,
         sessionManager: SessionManager,
         openInNewTab: @escaping (String) -> Void,
         createSession: @escaping (String, String) -> GeckoSession?,
@@ -60,6 +63,7 @@ final class AddonPopupViewController: UIViewController, ContentDelegate, Navigat
         presentation: Presentation
     ) {
         self.url = url
+        self.windowID = windowID
         self.sessionManager = sessionManager
         self.openInNewTab = openInNewTab
         self.createSession = createSession
@@ -150,7 +154,7 @@ final class AddonPopupViewController: UIViewController, ContentDelegate, Navigat
                 prompt: promptCoordinator
             )
         )
-        sessionManager.open(session)
+        sessionManager.open(session, windowID: windowID)
     }
     
     private func configureView() {
@@ -377,6 +381,15 @@ final class AddonPopupViewController: UIViewController, ContentDelegate, Navigat
             geckoView.trailingAnchor.constraint(equalTo: sheetView.trailingAnchor),
             geckoView.bottomAnchor.constraint(equalTo: sheetView.bottomAnchor)
         ])
+    }
+    
+    func hosts(_ other: GeckoSession) -> Bool {
+        return session === other
+    }
+    
+    func closePopup() {
+        onCloseRequest(session: session)
+        notifyDismissalIfNeeded()
     }
     
     // MARK: - Actions & Delegates

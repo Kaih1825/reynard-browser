@@ -36,6 +36,10 @@ final class AddonCoordinator: NSObject, AddonEmbedderDelegate {
     private var loadingIconIDs = Set<String>()
     private var pendingWebExtensionDownloadsByPath: [String: DownloadManager.WebExtensionDownloadItem] = [:]
     private let updateCoordinator = AddonUpdateCoordinator.shared
+    private weak var windowPopup: AddonPopupViewController?
+    // A phone shows one extension window at a time; later ones wait their turn.
+    private var activeWindowID: String?
+    private var queuedWindows: [(url: String, windowID: String)] = []
     
     init(
         delegate: AddonCoordinatorDelegate,
@@ -339,6 +343,12 @@ final class AddonCoordinator: NSObject, AddonEmbedderDelegate {
     }
     
     func addonController(_ controller: AddonRuntime, createNewTabFor addon: Addon, details: AddonCreateTabDetails, newSessionID: String) -> Bool {
+        // ext-windows.js sends index -1 for windows.create.
+        if details.index == -1 {
+            presentWindowPopup(url: details.url ?? "about:blank", windowID: newSessionID)
+            return true
+        }
+        
         let isImportingAddon = AddonImporter.importingAddonIDs.contains(addon.id)
         let createTab: () -> Void = { [weak self] in
             self?.createAddonTab(
@@ -357,6 +367,10 @@ final class AddonCoordinator: NSObject, AddonEmbedderDelegate {
     
     func addonController(_ controller: AddonRuntime, updateTab session: GeckoSession, for addon: Addon, details: AddonUpdateTabDetails) -> AllowOrDeny {
         _ = addon
+        if windowPopup?.hosts(session) == true {
+            return .allow
+        }
+        
         guard let tab = tabManager.activeTabs.first(where: { $0.session === session }) else {
             return .deny
         }
@@ -370,6 +384,11 @@ final class AddonCoordinator: NSObject, AddonEmbedderDelegate {
     
     func addonController(_ controller: AddonRuntime, closeTab session: GeckoSession, for addon: Addon) -> AllowOrDeny {
         _ = addon
+        if let windowPopup, windowPopup.hosts(session) {
+            windowPopup.closePopup()
+            return .allow
+        }
+        
         guard let tab = tabManager.activeTabs.first(where: { $0.session === session }) else {
             return .deny
         }
@@ -435,10 +454,11 @@ final class AddonCoordinator: NSObject, AddonEmbedderDelegate {
         })
     }
     
-    private func presentPopup(url: String) {
+    private func presentPopup(url: String, windowID: String? = nil) {
         let isPopover = delegate?.shouldPresentAddonPopupAsPopover == true
         let popupViewController = AddonPopupViewController(
             url: url,
+            windowID: windowID,
             sessionManager: sessionManager,
             openInNewTab: { [weak self] url in
                 self?.openPopupURLInTab(url)
@@ -451,6 +471,10 @@ final class AddonCoordinator: NSObject, AddonEmbedderDelegate {
                     return
                 }
                 self.delegate?.restoreAddonTabInteraction(self)
+                if let windowID, windowID == self.activeWindowID {
+                    self.activeWindowID = nil
+                    self.presentNextWindowPopup()
+                }
             },
             presentation: isPopover ? .popover : .sheet
         )
@@ -461,7 +485,39 @@ final class AddonCoordinator: NSObject, AddonEmbedderDelegate {
             }
             popupViewController.isModalInPresentation = true
         }
+        if windowID != nil {
+            windowPopup = popupViewController
+        }
         delegate?.presentAddonViewController(self, popupViewController)
+    }
+    
+    // The engine waits for this session to open, so present it right away, after
+    // any toolbar popup that asked for it has gone.
+    private func presentWindowPopup(url: String, windowID: String) {
+        guard activeWindowID == nil else {
+            queuedWindows.append((url, windowID))
+            return
+        }
+        activeWindowID = windowID
+        
+        let present: () -> Void = { [weak self] in
+            self?.presentPopup(url: url, windowID: windowID)
+        }
+        
+        if delegate?.dismissAddonModal(self, completion: present) != true {
+            present()
+        }
+    }
+    
+    // Waits for the closed window's sheet to leave the screen first.
+    private func presentNextWindowPopup() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self, self.activeWindowID == nil, !self.queuedWindows.isEmpty else {
+                return
+            }
+            let next = self.queuedWindows.removeFirst()
+            self.presentWindowPopup(url: next.url, windowID: next.windowID)
+        }
     }
     
     // MARK: - Tab Actions

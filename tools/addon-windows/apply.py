@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Adds browser.windows to a built GeckoView.framework (plain files, no engine build).
+
+Usage: apply.py <path to GeckoView.framework>
+"""
+import json
+import pathlib
+import re
+import shutil
+import sys
+
+here = pathlib.Path(__file__).resolve().parent
+root = pathlib.Path(sys.argv[1]) / "Frameworks"
+content = root / "chrome/geckoview/content"
+
+shutil.copy(here / "ext-windows.js", content / "ext-windows.js")
+shutil.copy(here / "windows.json", content / "schemas/windows.json")
+
+registry = content / "ext-android.json"
+modules = json.loads(registry.read_text())
+modules["windows"] = {
+    "url": "chrome://geckoview/content/ext-windows.js",
+    "schema": "chrome://geckoview/content/schemas/windows.json",
+    "scopes": ["addon_parent"],
+    "paths": [["windows"]],
+}
+registry.write_text(json.dumps(modules, indent=2) + "\n")
+
+# Desktop extensions pass `highlighted` to tabs.update, and the Android schema
+# rejects the whole call for it. Accept it; the implementation ignores it.
+tabs = content / "schemas/tabs.json"
+text, count = re.subn(r'"unsupported": true,(\s*"type": "boolean",\s*"optional": true,\s*"description": "Adds or removes the tab from the current selection.")', r'\1', tabs.read_text())
+assert count == 1 or '"Adds or removes the tab from the current selection."' in text
+tabs.write_text(text)
+
+# Bitwarden registers its passkey scripts again on every sign-in without removing
+# the previous ones, and each copy answers the page: one request then opens several
+# windows that cancel each other. Keep one of identical registrations.
+scripts = root / "chrome/toolkit/content/extensions/parent/ext-contentScripts.js"
+text = scripts.read_text()
+if "Reynard: drop identical" not in text:
+    anchor_js = "          parentScriptsMap.set(scriptId, contentScript);\n"
+    assert text.count(anchor_js) == 1
+    text = text.replace(anchor_js, """          // Reynard: drop identical earlier registrations.
+          const key = JSON.stringify(contentScript.serialize());
+          const stale = [];
+          for (const [id, other] of parentScriptsMap) {
+            if (JSON.stringify(other.serialize()) === key) {
+              stale.push(id);
+              parentScriptsMap.delete(id);
+              extension.registeredContentScripts.delete(id);
+              other.destroy();
+            }
+          }
+          if (stale.length) {
+            extension.broadcast("Extension:UnregisterContentScripts", {
+              id: extension.id,
+              scriptIds: stale,
+            });
+          }
+
+""" + anchor_js)
+    scripts.write_text(text)
+
+# Extension popups are written for desktop widths (Bitwarden asks for 480px). On a
+# narrower sheet the whole page grows: content sits off-center and can be dragged.
+android = root / "chrome/geckoview/content/ext-android.js"
+if not android.exists():
+    android = next(root.rglob("ext-android.js"))
+text = android.read_text()
+if "Reynard: fit extension pages" not in text:
+    android.write_text(text + """
+// Reynard: fit extension pages to the screen.
+{
+  const sheets = Cc["@mozilla.org/content/style-sheet-service;1"].getService(
+    Ci.nsIStyleSheetService
+  );
+  const uri = Services.io.newURI(
+    "data:text/css," +
+      encodeURIComponent(
+        '@-moz-document url-prefix("moz-extension://") {' +
+          " html, body { min-width: 0 !important; max-width: 100% !important; } }"
+      )
+  );
+  if (!sheets.sheetRegistered(uri, sheets.USER_SHEET)) {
+    sheets.loadAndRegisterSheet(uri, sheets.USER_SHEET);
+  }
+}
+""")
+
+# The extension process crashes, then spins, inside js::jit::ICCacheIRStub::trace
+# while running Bitwarden. Interpret JavaScript only until the faulty tier is known
+# (WebAssembly keeps working). This slows every page down.
+prefs = root / "defaults/pref/mobile.js"
+if not prefs.exists():
+    prefs = next(root.rglob("defaults/pref/mobile.js"))
+text = prefs.read_text()
+if "Reynard: interpreter only" not in text:
+    prefs.write_text(text + """
+// Reynard: interpreter only.
+pref("javascript.options.ion", false);
+pref("javascript.options.baselinejit", false);
+pref("javascript.options.blinterp", false);
+""")
+
+# Makes Gecko drop its startup cache, which would otherwise keep the old files.
+(root / ".purgecaches").touch()
