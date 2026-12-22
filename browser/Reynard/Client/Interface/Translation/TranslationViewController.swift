@@ -11,7 +11,11 @@ import UIKit
 
 final class TranslationViewController: UITableViewController {
     private enum Section {
-        case page, language, models
+        case page, models
+    }
+    
+    private enum Row {
+        case source, target, translate, restore
     }
     
     private static let targetKey = "Translation.TargetLanguage"
@@ -34,8 +38,20 @@ final class TranslationViewController: UITableViewController {
         return chosenSource ?? session?.translationState.pageLanguage
     }
     
+    /// The page sheet only translates; models are managed from Settings.
     private var sections: [Section] {
-        return session == nil ? [.language, .models] : [.page, .language, .models]
+        return session == nil ? [.page, .models] : [.page]
+    }
+    
+    private var rows: [Row] {
+        guard let session else {
+            return [.target]
+        }
+        let translated = session.translationState.translatedTo
+        if translated == target, chosenSource == nil {
+            return [.source, .target, .restore]
+        }
+        return translated == nil ? [.source, .target, .translate] : [.source, .target, .translate, .restore]
     }
     
     init(session: GeckoSession?) {
@@ -53,13 +69,18 @@ final class TranslationViewController: UITableViewController {
         if session != nil {
             navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
         }
+        if session != nil, #available(iOS 15.0, *) {
+            navigationController?.sheetPresentationController?.detents = [.medium()]
+        }
         status = "讀取語言清單…"
         Task { @MainActor in
             do {
                 (sources, targets) = try await TranslationsController.languages()
                 status = nil
                 tableView.reloadData()
-                models = try await TranslationsController.models()
+                if session == nil {
+                    models = try await TranslationsController.models()
+                }
             } catch {
                 status = "無法讀取語言清單：\(error.localizedDescription)"
             }
@@ -79,8 +100,8 @@ final class TranslationViewController: UITableViewController {
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
     
-    private var sortedModels: [TranslationModel] {
-        return models.sorted { ($0.isDownloaded ? 0 : 1, $0.name) < ($1.isDownloaded ? 0 : 1, $1.name) }
+    private var downloadedModels: [TranslationModel] {
+        return models.filter(\.isDownloaded).sorted { $0.name < $1.name }
     }
     
     // MARK: - Actions
@@ -141,32 +162,43 @@ final class TranslationViewController: UITableViewController {
         }
     }
     
-    private func toggle(_ model: TranslationModel) {
+    private func addModel() {
+        let missing = models.filter { !$0.isDownloaded }
+        let languages = missing.map { TranslationLanguage(code: $0.code, name: "\(name(of: $0.code)) · \(sizeText($0.size))") }
+        pickLanguage(languages, selected: nil) { [weak self] code in
+            if let model = missing.first(where: { $0.code == code }) {
+                self?.change(model)
+            }
+        }
+    }
+    
+    private func delete(_ model: TranslationModel) {
+        confirm("要刪除「\(model.name)」的語言模型嗎？", action: "刪除") { [weak self] in
+            self?.change(model)
+        }
+    }
+    
+    /// Downloads a missing model, or deletes a downloaded one.
+    private func change(_ model: TranslationModel) {
         guard busy == nil else {
             return
         }
-        let title = model.isDownloaded
-            ? "要刪除「\(model.name)」的語言模型嗎？"
-            : "要下載「\(model.name)」的語言模型嗎？（\(sizeText(model.size))）"
-        confirm(title, action: model.isDownloaded ? "刪除" : "下載") { [weak self] in
-            guard let self else { return }
-            busy = model.code
-            tableView.reloadData()
-            Task { @MainActor in
-                do {
-                    if model.isDownloaded {
-                        try await TranslationsController.delete(language: model.code)
-                    } else {
-                        try await TranslationsController.download(language: model.code)
-                    }
-                    self.models = try await TranslationsController.models()
-                    self.status = nil
-                } catch {
-                    self.status = "操作失敗：\(error.localizedDescription)"
+        busy = model.code
+        tableView.reloadData()
+        Task { @MainActor in
+            do {
+                if model.isDownloaded {
+                    try await TranslationsController.delete(language: model.code)
+                } else {
+                    try await TranslationsController.download(language: model.code)
                 }
-                self.busy = nil
-                self.tableView.reloadData()
+                models = try await TranslationsController.models()
+                status = nil
+            } catch {
+                status = "操作失敗：\(error.localizedDescription)"
             }
+            busy = nil
+            tableView.reloadData()
         }
     }
     
@@ -185,54 +217,57 @@ final class TranslationViewController: UITableViewController {
     
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch sections[section] {
-        case .page: return session?.translationState.translatedTo == nil ? 2 : 3
-        case .language: return 1
-        case .models: return models.count
+        case .page: return rows.count
+        case .models: return downloadedModels.count + 1
         }
     }
     
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        switch sections[section] {
-        case .page: return "這個網頁"
-        case .language: return nil
-        case .models: return "語言模型"
-        }
+        return sections[section] == .models ? "語言模型" : nil
     }
     
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch sections[section] {
         case .page: return status
-        case .language: return session == nil ? status : nil
-        case .models: return "翻譯在手機上執行，網頁內容不會送出去。語言模型從 Mozilla 下載；非英文之間的翻譯會經過英文，需要兩邊的模型。"
+        case .models: return "翻譯在手機上執行，網頁內容不會送出去。"
         }
     }
     
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
+        let actionColor = busy == nil ? view.tintColor : .secondaryLabel
         switch sections[indexPath.section] {
         case .page:
-            if indexPath.row == 0 {
+            switch rows[indexPath.row] {
+            case .source:
                 cell.textLabel?.text = "原文"
                 cell.detailTextLabel?.text = source.map { name(of: $0) } ?? "請選擇"
                 cell.accessoryType = .disclosureIndicator
-            } else {
-                cell.textLabel?.text = indexPath.row == 1 ? "翻譯" : "顯示原文"
-                cell.textLabel?.textColor = busy == nil ? view.tintColor : .secondaryLabel
+            case .target:
+                cell.textLabel?.text = "翻譯成"
+                cell.detailTextLabel?.text = name(of: target)
+                cell.accessoryType = .disclosureIndicator
+            case .translate:
+                cell.textLabel?.text = "翻譯"
+                cell.textLabel?.textColor = actionColor
+            case .restore:
+                cell.textLabel?.text = "顯示原文"
+                cell.textLabel?.textColor = actionColor
             }
-        case .language:
-            cell.textLabel?.text = "翻譯成"
-            cell.detailTextLabel?.text = name(of: target)
-            cell.accessoryType = .disclosureIndicator
         case .models:
-            let model = sortedModels[indexPath.row]
-            cell.textLabel?.text = model.name
-            if busy == model.code {
-                let spinner = UIActivityIndicatorView(style: .medium)
-                spinner.startAnimating()
-                cell.accessoryView = spinner
-            } else {
-                cell.detailTextLabel?.text = model.isDownloaded ? "已下載" : sizeText(model.size)
+            guard indexPath.row < downloadedModels.count else {
+                cell.textLabel?.text = "下載語言模型…"
+                cell.textLabel?.textColor = actionColor
+                if busy != nil {
+                    let spinner = UIActivityIndicatorView(style: .medium)
+                    spinner.startAnimating()
+                    cell.accessoryView = spinner
+                }
+                return cell
             }
+            let model = downloadedModels[indexPath.row]
+            cell.textLabel?.text = model.name
+            cell.detailTextLabel?.text = sizeText(model.size)
         }
         return cell
     }
@@ -241,15 +276,21 @@ final class TranslationViewController: UITableViewController {
         tableView.deselectRow(at: indexPath, animated: true)
         switch sections[indexPath.section] {
         case .page:
-            switch indexPath.row {
-            case 0: pickLanguage(sources, selected: source) { [weak self] in self?.chosenSource = $0 }
-            case 1: translate()
-            default: restore()
+            switch rows[indexPath.row] {
+            case .source: pickLanguage(sources, selected: source) { [weak self] in self?.chosenSource = $0 }
+            case .target: pickLanguage(targets, selected: target) { [weak self] in self?.target = $0 }
+            case .translate: translate()
+            case .restore: restore()
             }
-        case .language:
-            pickLanguage(targets, selected: target) { [weak self] in self?.target = $0 }
         case .models:
-            toggle(sortedModels[indexPath.row])
+            guard busy == nil else {
+                return
+            }
+            if indexPath.row < downloadedModels.count {
+                delete(downloadedModels[indexPath.row])
+            } else {
+                addModel()
+            }
         }
     }
 }
