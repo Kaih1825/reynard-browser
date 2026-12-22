@@ -188,7 +188,12 @@ final class AddonCoordinator: NSObject, AddonEmbedderDelegate {
     
     func addonController(_ controller: AddonRuntime, didFailInstall failure: AddonInstallFailure) {
         _ = controller
-        _ = failure
+        let code = failure.code ?? "unknown"
+        guard !code.localizedCaseInsensitiveContains("cancel") else {
+            return
+        }
+        let name = failure.extensionName ?? failure.extensionID ?? "擴充功能"
+        delegate?.presentAddonAlert(self, title: "安裝失敗", message: "\(name)：\(code)")
     }
     
     @MainActor

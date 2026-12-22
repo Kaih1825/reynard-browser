@@ -65,6 +65,9 @@ enum RuntimePreferences {
         TrackingProtectionPolicyController.applyEnhancedTrackingProtection()
         TrackingProtectionPolicyController.applyGlobalPrivacyControl()
         
+        // Passkeys
+        PasskeyPolicyController.apply()
+        
         // Remote Debugging
         RemoteDebuggingSettingController.applyRemoteDebugging()
     }

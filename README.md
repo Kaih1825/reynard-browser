@@ -92,6 +92,18 @@ You can also [click here](https://altdirect.app/?url=https://github.com/minh-ton
 > - Sideloading using a distribution certificate for signing is **not supported**.⁠
 > - Other sideloading methods may be **incompatible with Reynard**, and **no support will be provided** for issues arising from them.
 
+## Password managers
+
+| Add-on | Status |
+| --- | --- |
+| Bitwarden | Supported. Sign-in popup, autofill and passkeys work, although autofill and the in-field icon do not show up reliably on every site (Google sign-in is one). |
+| 1Password | **Not supported.** It installs, but its background script fails at startup because the engine has no `browser.commands` API, so tapping it does nothing. |
+| Others (Proton Pass, Dashlane, NordPass, Keeper, …) | Not tested. Installing is no guarantee that they work: most are written for desktop browsers. |
+
+**Passkeys:** *Settings → Browsing → Passkey* controls what Reynard tells websites. *Automatic* reports passkey support only while Bitwarden is enabled; use *Always supported* to try another add-on.
+
+For the most dependable autofill, use the password manager's iOS app with system AutoFill.
+
 ## Building
 
 > [!WARNING]

@@ -1,0 +1,18 @@
+diff --git a/toolkit/components/extensions/ExtensionParent.sys.mjs b/toolkit/components/extensions/ExtensionParent.sys.mjs
+index bf7eccbfa7..6d35f663e3 100644
+--- a/toolkit/components/extensions/ExtensionParent.sys.mjs
++++ b/toolkit/components/extensions/ExtensionParent.sys.mjs
+@@ -263,7 +263,12 @@ const ProxyMessenger = {
+ 
+   openNative(nativeApp, sender) {
+     let context = ParentAPIManager.getContext(sender.childId, sender.actor);
+-    if (context.extension.hasPermission("geckoViewAddons")) {
++    // Reynard: Bitwarden's native messages go to the app (see Extension.sys.mjs).
++    if (
++      context.extension.hasPermission("geckoViewAddons") ||
++      (context.extension.id === "{446900e4-71c2-419f-a6a7-df9c091e268b}" &&
++        context.extension.hasPermission("nativeMessaging"))
++    ) {
+       return new lazy.GeckoViewConnection(
+         this.getSender(context.extension, sender),
+         sender.actor.browsingContext.top.embedderElement,
