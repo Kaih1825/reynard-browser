@@ -16,20 +16,25 @@ final class FirefoxSyncViewController: UITableViewController {
     }
 
     private enum Action {
-        case signIn, sync, importData, signOut
+        case signIn, sync, signOut
 
         var title: String {
             switch self {
             case .signIn: return "登入 Firefox 帳號"
             case .sync: return "立即同步"
-            case .importData: return "把 Reynard 的書籤和紀錄加入同步"
             case .signOut: return "登出"
             }
         }
     }
 
+    private static let notice = """
+    同步的書籤在「書籤」裡，紀錄併在「瀏覽紀錄」裡，其他裝置的分頁在分頁總覽的「同步」。
+
+    免責說明：登入後，Reynard 會自動把這支手機的書籤、瀏覽紀錄和開著的分頁上傳到你的 Firefox 帳號。在手機刪除書籤不會刪掉帳號裡的那一份。這是非 Mozilla 官方的實驗功能，請自行承擔使用風險。
+    """
+
     private var email: String?
-    private var status = "同步的書籤在「書籤」裡，紀錄併在「瀏覽紀錄」裡，其他裝置的分頁在分頁總覽的「同步」。"
+    private var status = Self.notice
     private var isBusy = false
 
     init() {
@@ -47,7 +52,7 @@ final class FirefoxSyncViewController: UITableViewController {
     }
 
     private var sections: [Section] {
-        [.account(email == nil ? [.signIn, .importData] : [.sync, .importData, .signOut])]
+        [.account(email == nil ? [.signIn] : [.sync, .signOut])]
     }
 
     private func reload() {
@@ -84,16 +89,6 @@ final class FirefoxSyncViewController: UITableViewController {
                     self?.finish("同步完成：\(summary)")
                 case .failure(let error):
                     self?.finish("同步失敗：\(error.localizedDescription)")
-                }
-            }
-        case .importData:
-            start("先備份，再複製…")
-            SyncData.shared.importReynardData { [weak self] result in
-                switch result {
-                case .success(let summary):
-                    self?.finish("已複製 \(summary.bookmarks) 個書籤、\(summary.visits) 筆紀錄。備份：\(summary.backupName)")
-                case .failure(let error):
-                    self?.finish("匯入失敗：\(error.localizedDescription)")
                 }
             }
         case .signOut:
