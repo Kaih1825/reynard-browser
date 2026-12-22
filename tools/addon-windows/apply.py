@@ -244,12 +244,66 @@ if "Reynard: relink" not in text:
     }
     this.#pauseMutationObserverAndThen(() => {
       // Prefer the translated words; names are often left as they were.
-      const found = translated.map(link => ({
-        ...link,
-        match: [link.text, link.source].find(
-          candidate => candidate && element.textContent.includes(candidate)
-        ),
-      }));
+      // A name is often spelled a little differently inside the sentence, so
+      // fall back to the stretch of text most like the words translated alone.
+      // Only text a link can go on counts: not a footnote, nor the bold page name.
+      const usable = bold => {
+        const walker = element.ownerDocument.createTreeWalker(element, 4);
+        let text = "";
+        for (let node; (node = walker.nextNode()); ) {
+          if (!node.parentElement.closest(bold ? "sup" : "sup, b, strong")) {
+            text += node.data;
+          }
+        }
+        return text;
+      };
+      const similar = (wanted, whole) => {
+        if (!/[\u3040-\u9fff\uac00-\ud7af]/.test(wanted)) {
+          return undefined;
+        }
+        const common = (a, b) => {
+          let row = new Array(b.length + 1).fill(0);
+          for (const char of a) {
+            const next = [0];
+            for (let j = 0; j < b.length; j++) {
+              next.push(char === b[j] ? row[j] + 1 : Math.max(next[j], row[j + 1]));
+            }
+            row = next;
+          }
+          return row[b.length];
+        };
+        let best;
+        let score = 0.6;
+        for (let i = whole.indexOf(wanted[0]); i >= 0; i = whole.indexOf(wanted[0], i + 1)) {
+          for (let length = 2; length <= wanted.length + 2; length++) {
+            const part = whole.slice(i, i + length);
+            if (/[\s,.，。、()（）《》〈〉「」]/.test(part)) {
+              break;
+            }
+            const shared = common(part, wanted);
+            // A stretch as long as the name beats one cut a character short.
+            const likeness =
+              (2 * shared) / (part.length + wanted.length) +
+              (part.length === wanted.length ? 0.1 : 0);
+            if (
+              shared >= 2 &&
+              (shared >= 3 || part.at(-1) === wanted.at(-1)) &&
+              likeness > score
+            ) {
+              best = part;
+              score = likeness;
+            }
+          }
+        }
+        return best;
+      };
+      const found = translated.map(link => {
+        const area = usable(link.bold);
+        const match =
+          [link.text, link.source].find(c => c && area.includes(c)) ??
+          (link.text ? similar(link.text, area) : undefined);
+        return { ...link, match };
+      });
       for (const { a, match, text } of found) {
         // Take out links being moved, emptied ones, and ones stretched over a sentence.
         const length = a.textContent.trim().length;
