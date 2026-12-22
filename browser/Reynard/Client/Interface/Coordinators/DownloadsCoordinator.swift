@@ -210,6 +210,14 @@ final class DownloadsCoordinator {
             return
         }
         
+        // Hidden downloads are not in the Files app, so there is nothing to show there.
+        let showInFiles = HiddenProfile.isActive ? [] : [
+                AlertPresenter.Button(title: NSLocalizedString("Show in Files", comment: "")) { [weak self] in
+                    LibrarySharedUtils.revealInFiles(existingFileURL)
+                    self?.resolveConfirmation(shouldStartDownload: false)
+                },
+        ]
+        
         AlertPresenter.show(
             title: NSLocalizedString("Download Again?", comment: ""),
             message: String(format: NSLocalizedString("\"%@\" has already been downloaded.", comment: "File name"), existingFileURL.lastPathComponent),
@@ -219,10 +227,7 @@ final class DownloadsCoordinator {
                     Haptics.success()
                     self?.resolveConfirmation(shouldStartDownload: true)
                 },
-                AlertPresenter.Button(title: NSLocalizedString("Show in Files", comment: "")) { [weak self] in
-                    LibrarySharedUtils.revealInFiles(existingFileURL)
-                    self?.resolveConfirmation(shouldStartDownload: false)
-                },
+            ] + showInFiles + [
                 AlertPresenter.Button(title: NSLocalizedString("Cancel", comment: ""), style: .cancel) { [weak self] in
                     self?.resolveConfirmation(shouldStartDownload: false)
                 },
