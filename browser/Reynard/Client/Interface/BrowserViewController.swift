@@ -519,6 +519,7 @@ final class BrowserViewController: UIViewController {
                     BookmarkActivity(url: url),
                     AddToFavoritesActivity(url: url),
                     FindInPageActivity(url: url),
+                    AddWebAppActivity(url: url),
                     PagePrintActivity(session: tab.session, jobName: tab.title)
                 ],
                 onActivityPerformed: { [weak self] activityType in
@@ -526,7 +527,9 @@ final class BrowserViewController: UIViewController {
                         return
                     }
                     
-                    if activityType == BookmarkActivity.identifier {
+                    if activityType == AddWebAppActivity.identifier {
+                        self.addWebApp(title: tab.title, url: url)
+                    } else if activityType == BookmarkActivity.identifier {
                         self.presentBookmarkEditor(addToFavorites: false)
                     } else if activityType == AddToFavoritesActivity.identifier {
                         self.presentBookmarkEditor(addToFavorites: true)

@@ -67,6 +67,16 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
     
     private func handleIncomingURLContexts(_ urlContexts: Set<UIOpenURLContext>) {
+        if let incomingURL = urlContexts.first?.url,
+           incomingURL.scheme?.lowercased() == "reynard",
+           incomingURL.host == "webapp" {
+            let components = URLComponents(url: incomingURL, resolvingAgainstBaseURL: false)
+            if let id = components?.queryItems?.first(where: { $0.name == "id" })?.value {
+                browserWindow?.openWebApp(id: id)
+            }
+            return
+        }
+        
         guard let incomingURL = urlContexts.first?.url,
               let resolvedURL = resolvedBrowserURL(from: incomingURL) else {
             return

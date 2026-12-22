@@ -16,6 +16,7 @@ protocol SidebarContentController: AnyObject {
     func updateBrowserLayout(animated: Bool, duration: TimeInterval)
     func updateBrowserLayoutIfNeeded(animated: Bool, duration: TimeInterval)
     func openExternalURL(_ url: URL)
+    func openWebApp(id: String)
     func notifyScreenOrientationChanged(to interfaceOrientation: UIInterfaceOrientation)
     func sidebarDidEndEditing()
 }
@@ -194,6 +195,10 @@ final class SidebarCoordinator {
     
     func openExternalURL(_ url: URL) {
         contentBrowser?.openExternalURL(url)
+    }
+    
+    func openWebApp(id: String) {
+        contentBrowser?.openWebApp(id: id)
     }
     
     func notifyScreenOrientationChanged(to interfaceOrientation: UIInterfaceOrientation) {

@@ -10,6 +10,7 @@ import UIKit
 struct GeneralSettingsSection {
     enum Row: CaseIterable {
         case addons
+        case webApps
         case browsing
         case search
         case newTab
@@ -30,6 +31,8 @@ struct GeneralSettingsSection {
         switch Row.allCases[index] {
         case .addons:
             return SettingsViewUtils.disclosureCell(title: NSLocalizedString("Add-ons", comment: ""))
+        case .webApps:
+            return SettingsViewUtils.disclosureCell(title: "網頁 App（實驗）")
         case .browsing:
             return SettingsViewUtils.disclosureCell(title: NSLocalizedString("Browsing", comment: ""))
         case .search:
@@ -54,6 +57,8 @@ struct GeneralSettingsSection {
         switch Row.allCases[index] {
         case .addons:
             destination = AddonsPreferencesViewController()
+        case .webApps:
+            destination = WebAppListViewController(style: .insetGrouped)
         case .browsing:
             destination = BrowsingPreferencesViewController()
         case .search:
