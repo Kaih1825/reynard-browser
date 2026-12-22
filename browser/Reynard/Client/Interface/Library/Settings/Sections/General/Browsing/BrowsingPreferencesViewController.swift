@@ -204,6 +204,8 @@ final class BrowsingPreferencesViewController: SettingsTableViewController {
                     animated: true
                 )
             }
+        case .more:
+            navigationController?.pushViewController(HiddenProfilePreferencesViewController(), animated: true)
         }
     }
     
