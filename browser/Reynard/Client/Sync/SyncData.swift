@@ -61,6 +61,8 @@ final class SyncData: @unchecked Sendable {
         static let persistedState = "FirefoxSync.persistedState"
         static let importedVisitDate = "FirefoxSync.importedVisitDate"
         static let lastSync = "FirefoxSync.lastSync"
+        static let uploadedBookmarks = "FirefoxSync.uploadedBookmarks"
+        static let hasBackup = "FirefoxSync.hasBackup"
     }
 
     private static let engines = ["bookmarks", "history", "tabs"]
@@ -117,6 +119,8 @@ final class SyncData: @unchecked Sendable {
             }
 
             let authorization = try SyncAccount.shared.syncAuthorization()
+            // Bookmarks and history added on this device since the last sync.
+            try self.addLocalChanges()
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             tabs.setLocalTabs(remoteTabs: localTabs.map {
                 RemoteTabRecord(title: $0.title, urlHistory: [$0.url.absoluteString], icon: nil, lastUsed: now)
@@ -153,13 +157,28 @@ final class SyncData: @unchecked Sendable {
     func importReynardData(_ completion: @escaping @MainActor (Result<ImportSummary, Error>) -> Void) {
         run(completion) {
             try self.open()
-            let backup = try self.backUpReynardData()
-            var summary = ImportSummary()
-            summary.backupName = backup.lastPathComponent
-            summary.bookmarks = try self.importBookmarks(from: backup.appendingPathComponent("Bookmarks"))
-            summary.visits = try self.importHistory(from: backup.appendingPathComponent("History"))
-            return summary
+            return try self.addLocalChanges()
         }
+    }
+
+    /// Adds what is new in Reynard to the synced copy, reading from a snapshot of its databases.
+    /// The first snapshot is kept as a backup; later ones are deleted.
+    @discardableResult
+    private func addLocalChanges() throws -> ImportSummary {
+        let defaults = UserDefaults.standard
+        let keepSnapshot = !defaults.bool(forKey: Keys.hasBackup)
+        let snapshot = try backUpReynardData()
+        defer {
+            if !keepSnapshot {
+                try? fileManager.removeItem(at: snapshot)
+            }
+        }
+        var summary = ImportSummary()
+        summary.backupName = keepSnapshot ? snapshot.lastPathComponent : ""
+        summary.bookmarks = try importBookmarks(from: snapshot.appendingPathComponent("Bookmarks"))
+        summary.visits = try importHistory(from: snapshot.appendingPathComponent("History"))
+        defaults.set(true, forKey: Keys.hasBackup)
+        return summary
     }
 
     /// Removes the synced copy (not Reynard's data, and not the backups).
@@ -172,6 +191,7 @@ final class SyncData: @unchecked Sendable {
             }
             UserDefaults.standard.removeObject(forKey: Keys.persistedState)
             UserDefaults.standard.removeObject(forKey: Keys.importedVisitDate)
+            UserDefaults.standard.removeObject(forKey: Keys.uploadedBookmarks)
             UserDefaults.standard.removeObject(forKey: Keys.lastSync)
             self.notifyChange()
         }
@@ -362,18 +382,39 @@ final class SyncData: @unchecked Sendable {
         let writer = places.getWriter()
         var folder: String?
         var count = 0
+        var uploaded = Set(UserDefaults.standard.stringArray(forKey: Keys.uploadedBookmarks) ?? [])
+        defer {
+            UserDefaults.standard.set(Array(uploaded), forKey: Keys.uploadedBookmarks)
+        }
         for row in rows {
             let url = row[0]
-            guard url.hasPrefix("http"), try writer.getBookmarksWithURL(url: url).isEmpty else {
+            guard url.hasPrefix("http"), !uploaded.contains(url) else {
+                continue
+            }
+            guard try writer.getBookmarksWithURL(url: url).isEmpty else {
+                uploaded.insert(url)
                 continue
             }
             if folder == nil {
-                folder = try writer.createFolder(parentGUID: BookmarkRoots.MobileFolderGUID, title: "Reynard")
+                folder = try reynardFolder()
             }
             try writer.createBookmark(parentGUID: folder!, url: url, title: row[1])
+            uploaded.insert(url)
             count += 1
         }
         return count
+    }
+
+    private func reynardFolder() throws -> Guid {
+        guard let places else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let mobile = try places.openReader().getBookmarksTree(rootGUID: BookmarkRoots.MobileFolderGUID, recursive: false)
+        let children = (mobile as? BookmarkFolderData)?.children ?? []
+        if let existing = children.compactMap({ $0 as? BookmarkFolderData }).first(where: { $0.title == "Reynard" }) {
+            return existing.guid
+        }
+        return try places.getWriter().createFolder(parentGUID: BookmarkRoots.MobileFolderGUID, title: "Reynard")
     }
 
     private func importHistory(from database: URL) throws -> Int {
