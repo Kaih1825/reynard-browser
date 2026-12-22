@@ -117,6 +117,15 @@ final class AddressBarTextField: UITextField {
         super.touchesBegan(touches, with: event)
     }
     
+    // The preview draws its own highlight over a fully selected field, so hide UIKit's.
+    override func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
+        return isFocusPreviewActive ? [] : super.selectionRects(for: range)
+    }
+    
+    override func caretRect(for position: UITextPosition) -> CGRect {
+        return isFocusPreviewActive ? .zero : super.caretRect(for: position)
+    }
+    
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(dismissEditing(_:)) {
             return true

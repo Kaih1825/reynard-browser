@@ -546,7 +546,7 @@ final class AddressBar: UIView {
     }
     
     func applySearchAutocomplete(query: String, result: UserDataSearchResult?, topDomain: String?) {
-        guard isEditingText else {
+        guard isEditingText, textField.markedTextRange == nil else {
             clearAutocomplete()
             return
         }
@@ -1235,6 +1235,13 @@ final class AddressBar: UIView {
         autocompleteLabel.isHidden = false
         autocompleteState = .focusPreview
         updateAutocompletePresentation()
+        // After the current run loop turn, or the tap that focused the field moves the caret again.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, case .focusPreview = self.autocompleteState else {
+                return
+            }
+            self.selectAllText()
+        }
     }
     
     private func searchAutocompletePresentation(
@@ -1329,8 +1336,12 @@ final class AddressBar: UIView {
         } else {
             textField.isFocusPreviewActive = false
         }
-        textField.textColor = isShowingOverlay ? .clear : .label
-        textField.tintColor = isShowingOverlay ? .clear : tintColor
+        // Restyling the field mid-composition can drop marked text, so only do it on a change.
+        let textColor: UIColor = isShowingOverlay ? .clear : .label
+        if textField.textColor != textColor {
+            textField.textColor = textColor
+            textField.tintColor = isShowingOverlay ? .clear : tintColor
+        }
         autocompleteButton.isHidden = !isShowingOverlay
     }
     
@@ -1511,6 +1522,12 @@ extension AddressBar: UITextFieldDelegate {
         
         if case .focusPreview = autocompleteState {
             clearFocusPreview()
+            // Let UIKit do the replacement whenever it covers the whole field: writing
+            // textField.text here would end an input method's composition (Zhuyin, Pinyin).
+            if range.location == 0, range.length == (textField.text ?? "").utf16.count {
+                lastEditWasDelete = string.isEmpty
+                return true
+            }
             let previousText = lastEditingText
             if string.isEmpty {
                 self.textField.text = ""
