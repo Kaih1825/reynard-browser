@@ -243,16 +243,25 @@ if "Reynard: relink" not in text:
       return;
     }
     this.#pauseMutationObserverAndThen(() => {
-      const present = translated
-        .filter(link => link.text && element.textContent.includes(link.text))
-        .sort((x, y) => y.text.length - x.text.length);
-      for (const { a } of present) {
-        if (element.contains(a)) {
+      // Prefer the translated words; names are often left as they were.
+      const found = translated.map(link => ({
+        ...link,
+        match: [link.text, link.source].find(
+          candidate => candidate && element.textContent.includes(candidate)
+        ),
+      }));
+      for (const { a, match, text } of found) {
+        // Take out links being moved, emptied ones, and ones stretched over a sentence.
+        const length = a.textContent.trim().length;
+        if (element.contains(a) && (match || !length || length > text.length * 2 + 6)) {
           a.replaceWith(...a.childNodes);
         }
       }
       element.normalize();
-      for (const { a, text, at, bold } of present) {
+      const present = found
+        .filter(link => link.match)
+        .sort((x, y) => y.match.length - x.match.length);
+      for (const { a, match: text, at, bold } of present) {
         // Of several matches, take the one closest to where the link was.
         const walker = element.ownerDocument.createTreeWalker(element, 4);
         const total = element.textContent.length;
@@ -270,11 +279,25 @@ if "Reynard: relink" not in text:
           }
         }
         if (best) {
-          const match = best.node.splitText(best.i);
-          match.splitText(text.length);
+          const range = best.node.splitText(best.i);
+          range.splitText(text.length);
           a.textContent = text;
-          match.replaceWith(a);
+          range.replaceWith(a);
         }
+      }
+      // No link may be lost: list the ones with no place after the paragraph.
+      const unplaced = found.filter(
+        ({ a }) => !(element.contains(a) && a.textContent.trim())
+      );
+      if (unplaced.length) {
+        const note = element.ownerDocument.createElement("small");
+        note.append(" 〔");
+        unplaced.forEach(({ a, source }, i) => {
+          a.textContent = source;
+          note.append(...(i ? ["・", a] : [a]));
+        });
+        note.append("〕");
+        element.append(note);
       }
     });
   }
