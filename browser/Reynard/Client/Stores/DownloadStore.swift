@@ -47,7 +47,12 @@ nonisolated struct DownloadItemSnapshot {
 }
 
 final class DownloadStore {
-    static let shared = DownloadStore()
+    static let ordinary = DownloadStore()
+    static var shared: DownloadStore {
+        return HiddenProfile.isActive
+            ? HiddenProfile.store { DownloadStore(isHidden: true) }
+            : ordinary
+    }
     
     enum PersistedDownloadState: String, Codable {
         case inProgress = "active"
@@ -93,7 +98,8 @@ final class DownloadStore {
     
     // MARK: - Lifecycle
     
-    init() {
+    /// The hidden profile keeps its files inside the app, out of the Files app.
+    init(isHidden: Bool = false) {
         self.fileManager = .default
         
         guard let documentsDirectoryURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else {
@@ -104,8 +110,12 @@ final class DownloadStore {
             fatalError("Application Support directory is unavailable")
         }
         
-        let downloadsDirectoryURL = documentsDirectoryURL.appendingPathComponent("Downloads", isDirectory: true)
-        let appDataDirectoryURL = applicationSupportDirectoryURL.appendingPathComponent("AppData", isDirectory: true)
+        let appDataDirectoryURL = applicationSupportDirectoryURL.appendingPathComponent(
+            isHidden ? HiddenProfile.folderName : HiddenProfile.ordinaryFolderName,
+            isDirectory: true
+        )
+        let downloadsDirectoryURL = (isHidden ? appDataDirectoryURL : documentsDirectoryURL)
+            .appendingPathComponent("Downloads", isDirectory: true)
         let manifestFileURL = appDataDirectoryURL.appendingPathComponent("DownloadStore", isDirectory: false)
         self.storage = StorageURLs(
             downloadsDirectoryURL: downloadsDirectoryURL,

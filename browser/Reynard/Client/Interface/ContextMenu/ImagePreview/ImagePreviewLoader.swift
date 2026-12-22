@@ -20,7 +20,8 @@ struct ImagePreviewLoader {
         
         var request = WebRequest(uri: url.absoluteString)
         request.referrer = tab.url
-        let flags: GeckoFetchFlags = tab.isPrivate ? .private : []
+        // A plain fetch carries the ordinary profile's cookies.
+        let flags: GeckoFetchFlags = HiddenProfile.isActive ? .anonymous : (tab.isPrivate ? .private : [])
         guard let body = try? await GeckoWebExecutor.fetch(request, flags: flags).body,
               let data = await Task.detached(operation: { body.readData() }).value else {
             return nil

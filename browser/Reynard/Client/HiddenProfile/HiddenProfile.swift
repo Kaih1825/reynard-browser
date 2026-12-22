@@ -34,7 +34,7 @@ enum HiddenProfile {
     
     // MARK: - Stores
     
-    private static let storeLock = NSLock()
+    private static let storeLock = NSRecursiveLock()
     private static var stores: [ObjectIdentifier: AnyObject] = [:]
     
     /// The hidden profile's own instance of a store, made on first use.
@@ -48,6 +48,12 @@ enum HiddenProfile {
         let store = make()
         stores[key] = store
         return store
+    }
+    
+    static func existingStore<Store: AnyObject>() -> Store? {
+        storeLock.lock()
+        defer { storeLock.unlock() }
+        return stores[ObjectIdentifier(Store.self)] as? Store
     }
     
     // MARK: - Entering and Leaving
@@ -129,7 +135,7 @@ enum HiddenProfile {
             browser.setTabOverviewVisible(false, animated: false)
         }
         // Anything the ordinary screen reloaded meanwhile read the hidden stores.
-        for name: Notification.Name in [.bookmarkStoreDidChange, .historyStoreDidChange, .recentlyClosedTabsDidChange] {
+        for name: Notification.Name in [.bookmarkStoreDidChange, .historyStoreDidChange, .recentlyClosedTabsDidChange, .downloadStoreDidChange] {
             NotificationCenter.default.post(name: name, object: nil)
         }
     }
@@ -178,6 +184,8 @@ enum HiddenProfile {
             return
         }
         
+        let downloads: DownloadManager? = existingStore()
+        downloads?.cancelAll()
         storeLock.lock()
         stores.removeAll()
         storeLock.unlock()

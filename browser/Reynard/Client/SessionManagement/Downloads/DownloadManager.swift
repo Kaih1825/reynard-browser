@@ -9,7 +9,22 @@ import Foundation
 import GeckoView
 
 final class DownloadManager {
-    static let shared = DownloadManager()
+    private static let ordinary = DownloadManager(store: .ordinary, isHidden: false)
+    static var shared: DownloadManager {
+        guard HiddenProfile.isActive else {
+            return ordinary
+        }
+        // Looked up first: the registry is not re-entered while it makes something.
+        let store = DownloadStore.shared
+        return HiddenProfile.store { DownloadManager(store: store, isHidden: true) }
+    }
+    
+    /// An add-on's download may finish after the profile has changed.
+    static func finishCapturedDownload(localFilePath: String, succeeded: Bool) {
+        let hidden: DownloadManager? = HiddenProfile.existingStore()
+        let owner = hidden.flatMap { $0.owns(localFilePath: localFilePath) ? $0 : nil } ?? ordinary
+        owner.completeCapturedDownload(localFilePath: localFilePath, succeeded: succeeded)
+    }
     
     struct WebExtensionDownloadItem {
         let id: Int
@@ -113,9 +128,14 @@ final class DownloadManager {
     
     // MARK: - Lifecycle
     
-    init() {
+    private let store: DownloadStore
+    private let isHidden: Bool
+    
+    init(store: DownloadStore, isHidden: Bool) {
+        self.store = store
+        self.isHidden = isHidden
         stateQueue.sync {
-            for entry in DownloadStore.shared.unfinishedEntries {
+            for entry in self.store.unfinishedEntries {
                 let download = self.makeDownload(from: entry)
                 self.fetchDownloads[download.id] = download
                 if entry.effectiveState == .paused {
@@ -150,7 +170,7 @@ final class DownloadManager {
                 initiatorID: initiatorID,
                 url: response.uri,
                 isPrivate: isPrivate,
-                destinationURL: DownloadStore.shared.makeUniqueDestinationURL(for: fileName),
+                destinationURL: store.makeUniqueDestinationURL(for: fileName),
                 addedAt: Date(),
                 mimeType: response.mimeType,
                 contentLength: response.contentLength,
@@ -158,7 +178,7 @@ final class DownloadManager {
                 response: response
             )
             self.fetchDownloads[download.id] = download
-            DownloadStore.shared.save(
+            store.save(
                 self.makePersistedEntry(for: download, state: .inProgress)
             )
             self.startLocked(download)
@@ -174,7 +194,7 @@ final class DownloadManager {
         mimeType: String?
     ) -> WebExtensionDownloadItem {
         return stateQueue.sync {
-            let destinationURL = DownloadStore.shared.makeUniqueDestinationURL(for: fileName)
+            let destinationURL = store.makeUniqueDestinationURL(for: fileName)
             let localFilePath = FileManager.default.temporaryDirectory
                 .appendingPathComponent(
                     "WebExtension-\(UUID().uuidString)",
@@ -195,7 +215,7 @@ final class DownloadManager {
                 addedAt: addedAt
             )
             self.capturedDownloads[localFilePath] = active
-            DownloadStore.shared.save(
+            store.save(
                 self.makePersistedEntry(for: active, state: .inProgress)
             )
             self.postDidStartDownload()
@@ -218,28 +238,38 @@ final class DownloadManager {
                 return
             }
             
-            let imported = succeeded && DownloadStore.shared.importFile(
+            let imported = succeeded && store.importFile(
                 from: URL(fileURLWithPath: localFilePath),
                 to: active.destinationURL
             )
             guard imported else {
-                DownloadStore.shared.save(
+                store.save(
                     self.makePersistedEntry(for: active, state: .failed)
                 )
                 self.postDidChange()
                 return
             }
             
-            let fileSize = DownloadStore.shared.resolvedFileSize(at: active.destinationURL) ?? 0
-            DownloadStore.shared.save(
+            let fileSize = store.resolvedFileSize(at: active.destinationURL) ?? 0
+            store.save(
                 self.makePersistedEntry(for: active, state: .completed, fileSize: fileSize)
             )
-            DownloadStore.shared.markUnviewed(id: active.id, initiatorID: active.initiatorID)
+            store.markUnviewed(id: active.id, initiatorID: active.initiatorID)
             self.postDidChange()
         }
     }
     
     // MARK: - Download Management
+    
+    func owns(localFilePath: String) -> Bool {
+        return stateQueue.sync { capturedDownloads[localFilePath] != nil }
+    }
+    
+    func cancelAll() {
+        let ids = stateQueue.sync { Array(fetchDownloads.keys) + capturedDownloads.values.map(\.id) }
+        ids.forEach(cancel)
+        stateQueue.sync {}
+    }
     
     func cancel(id: UUID) {
         stateQueue.async {
@@ -247,7 +277,7 @@ final class DownloadManager {
                 download.state = .cancelled
                 download.response?.body?.close()
                 try? FileManager.default.removeItem(at: download.destinationURL)
-                DownloadStore.shared.save(
+                store.save(
                     self.makePersistedEntry(for: download, state: .cancelled)
                 )
                 self.postDidChange()
@@ -259,7 +289,7 @@ final class DownloadManager {
             }
             
             self.capturedDownloads.removeValue(forKey: captured.localFilePath)
-            DownloadStore.shared.save(
+            store.save(
                 self.makePersistedEntry(for: captured, state: .cancelled)
             )
             self.postDidChange()
@@ -276,7 +306,7 @@ final class DownloadManager {
             download.state = .paused
             download.bytesPerSecond = 0
             download.lastProgressSample = nil
-            DownloadStore.shared.save(
+            store.save(
                 self.makePersistedEntry(for: download, state: .paused)
             )
             self.postDidChange()
@@ -292,7 +322,7 @@ final class DownloadManager {
             
             guard FileManager.default.fileExists(atPath: download.destinationURL.path) else {
                 self.fetchDownloads.removeValue(forKey: id)
-                DownloadStore.shared.save(
+                store.save(
                     self.makePersistedEntry(for: download, state: .failed)
                 )
                 self.postDidChange()
@@ -300,7 +330,7 @@ final class DownloadManager {
             }
             
             download.state = .downloading
-            DownloadStore.shared.save(
+            store.save(
                 self.makePersistedEntry(for: download, state: .inProgress)
             )
             self.startLocked(download)
@@ -310,14 +340,14 @@ final class DownloadManager {
     
     func retry(id: UUID) {
         stateQueue.async {
-            guard let entry = DownloadStore.shared.entry(id: id),
+            guard let entry = store.entry(id: id),
                   entry.effectiveState == .failed else {
                 return
             }
             
             let download = self.makeDownload(from: entry)
             self.fetchDownloads[id] = download
-            DownloadStore.shared.save(
+            store.save(
                 self.makePersistedEntry(for: download, state: .inProgress)
             )
             self.startLocked(download)
@@ -333,7 +363,7 @@ final class DownloadManager {
             initiatorID: UUID(),
             url: entry.sourceURLString,
             isPrivate: entry.isPrivate ?? false,
-            destinationURL: DownloadStore.shared.fileURL(for: entry),
+            destinationURL: store.fileURL(for: entry),
             addedAt: entry.addedAt,
             mimeType: entry.mimeType,
             contentLength: nil,
@@ -373,7 +403,7 @@ final class DownloadManager {
                 request.header("Range", "bytes=\(start)-")
             }
             
-            guard let fetchedResponse = try? await GeckoWebExecutor.fetch(request, flags: download.isPrivate ? .private : []) else {
+            guard let fetchedResponse = try? await GeckoWebExecutor.fetch(request, flags: isHidden ? .anonymous : (download.isPrivate ? .private : [])) else {
                 stateQueue.sync {
                     failDownloadLocked(download, run: run)
                 }
@@ -525,14 +555,14 @@ final class DownloadManager {
         download.state = .completed
         download.response = nil
         fetchDownloads.removeValue(forKey: download.id)
-        DownloadStore.shared.save(
+        store.save(
             makePersistedEntry(
                 for: download,
                 state: .completed,
-                fileSize: DownloadStore.shared.resolvedFileSize(at: download.destinationURL) ?? download.downloadedBytes
+                fileSize: store.resolvedFileSize(at: download.destinationURL) ?? download.downloadedBytes
             )
         )
-        DownloadStore.shared.markUnviewed(id: download.id, initiatorID: download.initiatorID)
+        store.markUnviewed(id: download.id, initiatorID: download.initiatorID)
         postDidChange()
     }
     
@@ -545,7 +575,7 @@ final class DownloadManager {
         download.state = .failed
         download.response = nil
         fetchDownloads.removeValue(forKey: download.id)
-        DownloadStore.shared.save(
+        store.save(
             makePersistedEntry(for: download, state: .failed)
         )
         postDidChange()
@@ -669,7 +699,7 @@ final class DownloadManager {
         let activeItems = (fetchItems + capturedItems)
             .sorted { $0.addedAt > $1.addedAt }
         
-        return DownloadStoreSnapshot(items: activeItems + DownloadStore.shared.finishedItems())
+        return DownloadStoreSnapshot(items: activeItems + store.finishedItems())
     }
     
     private func makeSummaryLocked(for initiatorID: UUID) -> DownloadStoreSummary {
@@ -696,7 +726,7 @@ final class DownloadManager {
         return DownloadStoreSummary(
             activeCount: activeProgress.count,
             aggregateProgress: min(max(aggregateProgress, 0), 1),
-            hasUnviewedCompletedDownloads: DownloadStore.shared.hasUnviewedDownloads(for: initiatorID)
+            hasUnviewedCompletedDownloads: store.hasUnviewedDownloads(for: initiatorID)
         )
     }
     

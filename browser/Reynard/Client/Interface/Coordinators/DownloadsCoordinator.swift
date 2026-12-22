@@ -164,17 +164,6 @@ final class DownloadsCoordinator {
     }
     
     private func startDownload(_ response: WebResponse, fileName: String, isPrivate: Bool) {
-        // Downloads land in the Files app, which would show them outside the profile.
-        guard !HiddenProfile.isActive else {
-            response.body?.close()
-            AlertPresenter.show(
-                title: "無法下載",
-                message: "隱藏 Profile 目前不支援下載。",
-                in: delegate?.downloadsConfirmationWindow
-            )
-            return
-        }
-        
         guard let contentLength = response.contentLength,
               let availableCapacity = DownloadStore.shared.availableCapacity,
               contentLength > availableCapacity else {

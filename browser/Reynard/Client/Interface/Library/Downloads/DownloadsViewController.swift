@@ -266,10 +266,11 @@ final class DownloadsViewController: UIViewController, UITableViewDataSource, UI
     }
     
     fileprivate func makeDownloadsMenu() -> UIMenu {
-        UIMenu(title: "", children: [
-            UIAction(title: NSLocalizedString("Open in Files", comment: ""), image: UIImage(named: "reynard.folder")) { [weak self] _ in
-                self?.openDownloadsFolder()
-            },
+        let openFolder = UIAction(title: NSLocalizedString("Open in Files", comment: ""), image: UIImage(named: "reynard.folder")) { [weak self] _ in
+            self?.openDownloadsFolder()
+        }
+        // Hidden downloads are not in the Files app; sharing takes one out.
+        return UIMenu(title: "", children: (HiddenProfile.isActive ? [] : [openFolder]) + [
             UIAction(title: NSLocalizedString("Clear Downloads", comment: ""), image: UIImage(named: "reynard.arrow.down.circle.badge.xmark")) { [weak self] _ in
                 self?.showClearDownloads()
             },
@@ -524,7 +525,7 @@ final class DownloadsViewController: UIViewController, UITableViewDataSource, UI
             }
             openAction.backgroundColor = .systemBlue
             
-            let configuration = UISwipeActionsConfiguration(actions: [deleteAction, shareAction, openAction])
+            let configuration = UISwipeActionsConfiguration(actions: HiddenProfile.isActive ? [deleteAction, shareAction] : [deleteAction, shareAction, openAction])
             configuration.performsFirstActionWithFullSwipe = true
             return configuration
         }

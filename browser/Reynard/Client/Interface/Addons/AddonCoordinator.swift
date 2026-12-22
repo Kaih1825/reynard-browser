@@ -327,7 +327,7 @@ final class AddonCoordinator: NSObject, AddonEmbedderDelegate {
             fileSize = 0
         }
         
-        DownloadManager.shared.completeCapturedDownload(
+        DownloadManager.finishCapturedDownload(
             localFilePath: localFilePath,
             succeeded: succeeded
         )

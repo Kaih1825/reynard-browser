@@ -66,7 +66,7 @@ final class HiddenProfilePreferencesViewController: UITableViewController {
         
         let alert = UIAlertController(
             title: "重建隱藏 Profile？",
-            message: "它的分頁、紀錄、書籤、網站登入和快取會永久刪除，無法復原。一般資料和附加元件不受影響。",
+            message: "它的分頁、紀錄、書籤、下載的檔案、網站登入和快取會永久刪除，無法復原。一般資料和附加元件不受影響。",
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
