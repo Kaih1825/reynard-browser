@@ -13,7 +13,6 @@ final class FirefoxSyncViewController: UITableViewController {
 
     private enum Section {
         case account([Action])
-        case links(title: String, items: [SyncedLink])
     }
 
     private enum Action {
@@ -30,8 +29,7 @@ final class FirefoxSyncViewController: UITableViewController {
     }
 
     private var email: String?
-    private var content = SyncedContent()
-    private var status = "實驗功能：還沒有用真正的帳號測試過。請先用測試帳號。"
+    private var status = "同步的書籤在「書籤」裡，紀錄併在「瀏覽紀錄」裡，其他裝置的分頁在分頁總覽的「同步」。"
     private var isBusy = false
 
     init() {
@@ -49,17 +47,7 @@ final class FirefoxSyncViewController: UITableViewController {
     }
 
     private var sections: [Section] {
-        var sections: [Section] = [.account(email == nil ? [.signIn, .importData] : [.sync, .importData, .signOut])]
-        for device in content.devices where !device.tabs.isEmpty {
-            sections.append(.links(title: "\(device.name) 的分頁", items: device.tabs))
-        }
-        if !content.bookmarks.isEmpty {
-            sections.append(.links(title: "同步資料裡的書籤", items: content.bookmarks))
-        }
-        if !content.history.isEmpty {
-            sections.append(.links(title: "同步資料裡的瀏覽紀錄", items: content.history))
-        }
-        return sections
+        [.account(email == nil ? [.signIn, .importData] : [.sync, .importData, .signOut])]
     }
 
     private func reload() {
@@ -67,15 +55,6 @@ final class FirefoxSyncViewController: UITableViewController {
             switch result {
             case .success(let email):
                 self?.email = email
-            case .failure(let error):
-                self?.status = error.localizedDescription
-            }
-            self?.tableView.reloadData()
-        }
-        SyncData.shared.content { [weak self] result in
-            switch result {
-            case .success(let content):
-                self?.content = content
             case .failure(let error):
                 self?.status = error.localizedDescription
             }
@@ -139,20 +118,6 @@ final class FirefoxSyncViewController: UITableViewController {
         reload()
     }
 
-    private func open(_ url: URL) {
-        // Through the app's own URL scheme, which opens a new tab.
-        var components = URLComponents()
-        components.scheme = "reynard"
-        components.host = "open"
-        let allowed = CharacterSet.alphanumerics
-        components.percentEncodedQuery = "url=" + (url.absoluteString.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
-        guard let link = components.url else {
-            return
-        }
-        view.window?.rootViewController?.dismiss(animated: true)
-        UIApplication.shared.open(link)
-    }
-
     // MARK: - Table
 
     override func numberOfSections(in tableView: UITableView) -> Int {
@@ -162,35 +127,23 @@ final class FirefoxSyncViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch sections[section] {
         case .account(let actions): return actions.count
-        case .links(_, let items): return items.count
         }
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        switch sections[section] {
-        case .account: return email
-        case .links(let title, _): return title
-        }
+        email
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        guard case .account = sections[section] else {
-            return nil
-        }
-        return status
+        status
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         switch sections[indexPath.section] {
         case .account(let actions):
             cell.textLabel?.text = actions[indexPath.row].title
             cell.textLabel?.textColor = isBusy ? .secondaryLabel : view.tintColor
-        case .links(_, let items):
-            let item = items[indexPath.row]
-            cell.textLabel?.text = item.title.isEmpty ? item.url.absoluteString : item.title
-            cell.detailTextLabel?.text = item.url.absoluteString
-            cell.detailTextLabel?.textColor = .secondaryLabel
         }
         return cell
     }
@@ -200,8 +153,6 @@ final class FirefoxSyncViewController: UITableViewController {
         switch sections[indexPath.section] {
         case .account(let actions):
             perform(actions[indexPath.row])
-        case .links(_, let items):
-            open(items[indexPath.row].url)
         }
     }
 }

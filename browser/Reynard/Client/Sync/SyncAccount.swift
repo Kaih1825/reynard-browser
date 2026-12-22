@@ -117,6 +117,18 @@ final class SyncAccount: @unchecked Sendable {
         }
     }
 
+    /// IDs and names of the account's other devices, or nil if the list is unavailable.
+    /// Must not be called on the main thread.
+    func otherDevices() -> Set<String>? {
+        queue.sync {
+            guard let devices = try? restoredAccount().getDevices(ignoreCache: false) else {
+                return nil
+            }
+            let others = devices.filter { !$0.isCurrentDevice }
+            return Set(others.map(\.id) + others.map(\.displayName))
+        }
+    }
+
     // MARK: - Plumbing
 
     private func perform<Value>(

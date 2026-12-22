@@ -17,13 +17,35 @@ struct SyncedLink {
 
 struct SyncedDevice {
     let name: String
+    let lastActive: Date
     let tabs: [SyncedLink]
+}
+
+indirect enum SyncedBookmarkNode {
+    case folder(title: String, children: [SyncedBookmarkNode])
+    case link(SyncedLink)
+
+    var links: [SyncedLink] {
+        switch self {
+        case .folder(_, let children): return children.flatMap(\.links)
+        case .link(let link): return [link]
+        }
+    }
+}
+
+struct SyncedVisit {
+    let link: SyncedLink
+    let date: Date
 }
 
 struct SyncedContent {
     var devices: [SyncedDevice] = []
-    var bookmarks: [SyncedLink] = []
-    var history: [SyncedLink] = []
+    var bookmarks: [SyncedBookmarkNode] = []
+    var history: [SyncedVisit] = []
+}
+
+extension Notification.Name {
+    static let syncedContentDidChange = Notification.Name("FirefoxSync.contentDidChange")
 }
 
 struct ImportSummary {
@@ -38,6 +60,7 @@ final class SyncData: @unchecked Sendable {
     private enum Keys {
         static let persistedState = "FirefoxSync.persistedState"
         static let importedVisitDate = "FirefoxSync.importedVisitDate"
+        static let lastSync = "FirefoxSync.lastSync"
     }
 
     private static let engines = ["bookmarks", "history", "tabs"]
@@ -47,6 +70,9 @@ final class SyncData: @unchecked Sendable {
     private var places: PlacesAPI?
     private var tabs: TabsStore?
     private let manager = SyncManager()
+    private var isAutoSyncing = false
+    /// Devices that have not been used for this long are left out of the tab list.
+    private static let deviceActivityWindow: TimeInterval = 30 * 24 * 60 * 60
 
     private var applicationSupport: URL {
         fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -59,6 +85,24 @@ final class SyncData: @unchecked Sendable {
     private init() {}
 
     // MARK: - Public
+
+    /// True once a sync has completed, until sign-out.
+    var isActive: Bool {
+        UserDefaults.standard.string(forKey: Keys.persistedState) != nil
+    }
+
+    /// Syncs in the background when a screen showing synced data appears.
+    @MainActor
+    func syncIfStale() {
+        guard isActive, !isAutoSyncing,
+              Date().timeIntervalSince1970 - UserDefaults.standard.double(forKey: Keys.lastSync) > 300 else {
+            return
+        }
+        isAutoSyncing = true
+        sync(localTabs: FirefoxSyncViewController.openTabs()) { [weak self] _ in
+            self?.isAutoSyncing = false
+        }
+    }
 
     func content(_ completion: @escaping @MainActor (Result<SyncedContent, Error>) -> Void) {
         run(completion) { try self.loadContent() }
@@ -96,6 +140,8 @@ final class SyncData: @unchecked Sendable {
                 )
             ))
             UserDefaults.standard.set(result.persistedState, forKey: Keys.persistedState)
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Keys.lastSync)
+            self.notifyChange()
 
             let failures = result.failures.map { "\($0.key): \($0.value)" }.sorted()
             let done = result.successful.sorted().joined(separator: ", ")
@@ -126,6 +172,8 @@ final class SyncData: @unchecked Sendable {
             }
             UserDefaults.standard.removeObject(forKey: Keys.persistedState)
             UserDefaults.standard.removeObject(forKey: Keys.importedVisitDate)
+            UserDefaults.standard.removeObject(forKey: Keys.lastSync)
+            self.notifyChange()
         }
     }
 
@@ -160,28 +208,88 @@ final class SyncData: @unchecked Sendable {
             return content
         }
 
-        content.devices = tabs.getAll().map { client in
-            SyncedDevice(name: client.clientName, tabs: client.remoteTabs.compactMap { tab in
-                guard let first = tab.urlHistory.first, let url = URL(string: first) else {
-                    return nil
-                }
-                return SyncedLink(title: tab.title, url: url)
-            })
-        }
+        content.devices = loadDevices(from: tabs)
         let reader = try places.openReader()
-        content.bookmarks = try reader.getRecentBookmarks(limit: 200).compactMap { item in
-            URL(string: item.url).map { SyncedLink(title: item.title, url: $0) }
+        let roots: [(Guid, String)] = [
+            (BookmarkRoots.ToolbarFolderGUID, "書籤工具列"),
+            (BookmarkRoots.MenuFolderGUID, "書籤選單"),
+            (BookmarkRoots.UnfiledFolderGUID, "其他書籤"),
+            (BookmarkRoots.MobileFolderGUID, "行動裝置書籤"),
+        ]
+        content.bookmarks = try roots.compactMap { guid, title in
+            guard let folder = try reader.getBookmarksTree(rootGUID: guid, recursive: true) as? BookmarkFolderData else {
+                return nil
+            }
+            // The "Reynard" folder is the imported copy of bookmarks already on screen.
+            let children = nodes(of: folder).filter { node in
+                if guid == BookmarkRoots.MobileFolderGUID, case .folder("Reynard", _) = node {
+                    return false
+                }
+                return true
+            }
+            return children.isEmpty ? nil : .folder(title: title, children: children)
         }
         let page = try reader.getVisitPageWithBound(
             bound: Int64(Date().timeIntervalSince1970 * 1000),
             offset: 0,
-            count: 100,
+            count: 500,
             excludedTypes: VisitTransitionSet(0)
         )
         content.history = page.infos.compactMap { visit in
-            URL(string: visit.url).map { SyncedLink(title: visit.title ?? visit.url, url: $0) }
+            URL(string: visit.url).map {
+                SyncedVisit(
+                    link: SyncedLink(title: visit.title ?? visit.url, url: $0),
+                    date: Date(timeIntervalSince1970: Double(visit.timestamp) / 1000)
+                )
+            }
         }
         return content
+    }
+
+    private func nodes(of folder: BookmarkFolderData) -> [SyncedBookmarkNode] {
+        (folder.children ?? []).compactMap { child in
+            if let subfolder = child as? BookmarkFolderData {
+                return .folder(title: subfolder.title, children: nodes(of: subfolder))
+            }
+            guard let item = child as? BookmarkItemData, let url = URL(string: item.url),
+                  url.scheme?.hasPrefix("http") == true else {
+                return nil
+            }
+            return .link(SyncedLink(title: item.title, url: url))
+        }
+    }
+
+    /// Other devices that are still signed in to the account and were used recently, newest first.
+    private func loadDevices(from tabs: TabsStore) -> [SyncedDevice] {
+        let registered = SyncAccount.shared.otherDevices()
+        let cutoff = Date().addingTimeInterval(-Self.deviceActivityWindow)
+        var names = Set<String>()
+        return tabs.getAll().compactMap { client -> SyncedDevice? in
+            if let registered, !registered.contains(client.clientId), !registered.contains(client.clientName) {
+                return nil
+            }
+            let newest = client.remoteTabs.map(\.lastUsed).max() ?? 0
+            let lastActive = Date(timeIntervalSince1970: Double(max(newest, client.lastModified)) / 1000)
+            let links: [SyncedLink] = client.remoteTabs.sorted { $0.lastUsed > $1.lastUsed }.compactMap { tab in
+                guard let first = tab.urlHistory.first, let url = URL(string: first),
+                      url.scheme?.hasPrefix("http") == true else {
+                    return nil
+                }
+                return SyncedLink(title: tab.title, url: url)
+            }
+            guard lastActive > cutoff, !links.isEmpty else {
+                return nil
+            }
+            return SyncedDevice(name: client.clientName, lastActive: lastActive, tabs: links)
+        }
+        .sorted { $0.lastActive > $1.lastActive }
+        .filter { names.insert($0.name).inserted }
+    }
+
+    private func notifyChange() {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .syncedContentDidChange, object: nil)
+        }
     }
 
     // MARK: - Import

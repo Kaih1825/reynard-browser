@@ -21,6 +21,19 @@ final class BookmarksViewController: UIViewController, UITableViewDataSource, UI
     private let startsEditing: Bool
     private var sections: [(title: String, items: [BookmarkContentSnapshot])] = []
     private var query = ""
+    private var syncedNodes: [SyncedBookmarkNode] = []
+    private var syncedRows: [SyncedBookmarkNode] {
+        guard isRoot, !isEditing else {
+            return []
+        }
+        guard !query.isEmpty else {
+            return syncedNodes
+        }
+        return syncedNodes.flatMap(\.links)
+            .filter { $0.title.localizedCaseInsensitiveContains(query) || $0.url.absoluteString.localizedCaseInsensitiveContains(query) }
+            .prefix(UX.searchResultLimit)
+            .map { .link($0) }
+    }
     private var searchVersion = 0
     private var isRoot: Bool {
         return folderID == nil
@@ -137,6 +150,9 @@ final class BookmarksViewController: UIViewController, UITableViewDataSource, UI
         
         reloadBookmarkRows()
         updateToolbarItems(animated: false)
+        if isRoot {
+            NotificationCenter.default.addObserver(self, selector: #selector(reloadSyncedBookmarks), name: .syncedContentDidChange, object: nil)
+        }
         if startsEditing {
             setEditing(true, animated: false)
         }
@@ -152,6 +168,8 @@ final class BookmarksViewController: UIViewController, UITableViewDataSource, UI
         navigationController?.setToolbarHidden(isRoot, animated: animated)
         installBookmarkNavigationMenuIfNeeded()
         reloadBookmarkRows()
+        reloadSyncedBookmarks()
+        SyncData.shared.syncIfStale()
         updateToolbarItems(animated: animated)
     }
     
@@ -163,6 +181,7 @@ final class BookmarksViewController: UIViewController, UITableViewDataSource, UI
     override func setEditing(_ editing: Bool, animated: Bool) {
         super.setEditing(editing, animated: animated)
         tableView.setEditing(editing, animated: animated)
+        tableView.reloadData()
         updateToolbarItems(animated: animated)
         updateBookmarkMenu()
     }
@@ -181,12 +200,27 @@ final class BookmarksViewController: UIViewController, UITableViewDataSource, UI
     // MARK: - UITableViewDataSource
     
     func numberOfSections(in tableView: UITableView) -> Int {
-        sections.count
+        sections.count + (syncedRows.isEmpty ? 0 : 1)
+    }
+    
+    @objc private func reloadSyncedBookmarks() {
+        guard isRoot else {
+            return
+        }
+        guard SyncData.shared.isActive else {
+            syncedNodes = []
+            tableView.reloadData()
+            return
+        }
+        SyncData.shared.content { [weak self] result in
+            self?.syncedNodes = (try? result.get().bookmarks) ?? []
+            self?.tableView.reloadData()
+        }
     }
     
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         guard sections.indices.contains(section) else {
-            return 0
+            return section == sections.count ? syncedRows.count : 0
         }
         
         return sections[section].items.count
@@ -194,7 +228,13 @@ final class BookmarksViewController: UIViewController, UITableViewDataSource, UI
     
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         guard let item = item(at: indexPath) else {
-            return UITableViewCell()
+            guard indexPath.section == sections.count, syncedRows.indices.contains(indexPath.row) else {
+                return UITableViewCell()
+            }
+            switch syncedRows[indexPath.row] {
+            case .folder(let title, _): return SyncedLinkCell.folder(title: title)
+            case .link(let link): return SyncedLinkCell.make(link)
+            }
         }
         
         let cell = tableView.dequeueReusableCell(
@@ -216,7 +256,7 @@ final class BookmarksViewController: UIViewController, UITableViewDataSource, UI
     
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         guard sections.indices.contains(section) else {
-            return nil
+            return LibrarySharedUtils.makeGroupedSectionHeader(title: "Firefox 同步")
         }
         
         return LibrarySharedUtils.makeGroupedSectionHeader(title: sections[section].title)
@@ -487,6 +527,19 @@ final class BookmarksViewController: UIViewController, UITableViewDataSource, UI
     
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        
+        if indexPath.section == sections.count, syncedRows.indices.contains(indexPath.row) {
+            switch syncedRows[indexPath.row] {
+            case .folder(let title, let children):
+                navigationController?.pushViewController(SyncedBookmarksViewController(title: title, nodes: children), animated: true)
+            case .link(let link):
+                LibrarySharedUtils.resolvedBrowserViewController(from: self)?.tabManager.browse(to: link.url.absoluteString)
+                if navigationController?.presentingViewController is BrowserViewController {
+                    navigationController?.dismiss(animated: true)
+                }
+            }
+            return
+        }
         
         guard !isEditing,
               let item = item(at: indexPath) else {

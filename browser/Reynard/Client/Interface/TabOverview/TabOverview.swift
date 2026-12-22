@@ -105,6 +105,11 @@ final class TabOverview: UIView {
     let collection: TabOverviewCollection
     let topToolbar = TabOverviewTopToolbar()
     let bottomToolbar = TabOverviewBottomToolbar()
+    private let syncedTabsView = SyncedTabsView()
+    private var syncedTopToContainerConstraint: NSLayoutConstraint!
+    private var syncedTopToToolbarConstraint: NSLayoutConstraint!
+    private var syncedBottomToContainerConstraint: NSLayoutConstraint!
+    private var syncedBottomToToolbarConstraint: NSLayoutConstraint!
     private let statusBarBlurView: VariableBlurView = {
         let view = VariableBlurView()
         view.direction = .down
@@ -180,6 +185,10 @@ final class TabOverview: UIView {
         privateTabsCollectionTopToToolbarConstraint.isActive = !usesBottomToolbar
         privateTabsCollectionBottomToContainerConstraint.isActive = !usesBottomToolbar
         privateTabsCollectionBottomToToolbarConstraint.isActive = usesBottomToolbar
+        syncedTopToContainerConstraint.isActive = usesBottomToolbar
+        syncedTopToToolbarConstraint.isActive = !usesBottomToolbar
+        syncedBottomToContainerConstraint.isActive = !usesBottomToolbar
+        syncedBottomToToolbarConstraint.isActive = usesBottomToolbar
         updateToolbarState()
         
         let changes = {
@@ -203,6 +212,7 @@ final class TabOverview: UIView {
     }
     
     func setMode(_ mode: Mode, animated: Bool) {
+        syncedTabsView.isHidden = true
         collection.setMode(mode, containerWidth: bounds.width, animated: animated)
         topToolbar.setMode(mode)
         bottomToolbar.setMode(mode)
@@ -293,6 +303,9 @@ final class TabOverview: UIView {
     private func configureHierarchy() {
         addSubview(collection.privateTabsCollectionView)
         addSubview(collection.regularTabsCollectionView)
+        syncedTabsView.isHidden = true
+        syncedTabsView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(syncedTabsView)
         addSubview(statusBarBlurView)
         addSubview(bottomToolbar)
         addSubview(topToolbar)
@@ -307,7 +320,13 @@ final class TabOverview: UIView {
         privateTabsCollectionTopToToolbarConstraint = collection.privateTabsCollectionView.topAnchor.constraint(equalTo: topToolbar.bottomAnchor)
         privateTabsCollectionBottomToContainerConstraint = collection.privateTabsCollectionView.bottomAnchor.constraint(equalTo: bottomAnchor)
         privateTabsCollectionBottomToToolbarConstraint = collection.privateTabsCollectionView.bottomAnchor.constraint(equalTo: bottomToolbar.topAnchor)
+        syncedTopToContainerConstraint = syncedTabsView.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor)
+        syncedTopToToolbarConstraint = syncedTabsView.topAnchor.constraint(equalTo: topToolbar.bottomAnchor)
+        syncedBottomToContainerConstraint = syncedTabsView.bottomAnchor.constraint(equalTo: bottomAnchor)
+        syncedBottomToToolbarConstraint = syncedTabsView.bottomAnchor.constraint(equalTo: bottomToolbar.topAnchor)
         NSLayoutConstraint.activate([
+            syncedTabsView.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+            syncedTabsView.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
             collection.regularTabsCollectionView.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
             collection.regularTabsCollectionView.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
             collection.privateTabsCollectionView.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
@@ -329,6 +348,9 @@ final class TabOverview: UIView {
     private func configureActions() {
         topToolbar.onTabModeChange = { [weak self] mode in self?.handleTabModeChange(mode) }
         bottomToolbar.onTabModeChange = { [weak self] mode in self?.handleTabModeChange(mode) }
+        topToolbar.onShowSyncedTabs = { [weak self] in self?.showSyncedTabs() }
+        bottomToolbar.onShowSyncedTabs = { [weak self] in self?.showSyncedTabs() }
+        syncedTabsView.onOpen = { [weak self] url in self?.openSyncedTab(url) }
         topToolbar.onClearTabs = { [weak self] in self?.requestClearTabs() }
         bottomToolbar.onClearTabs = { [weak self] in self?.requestClearTabs() }
         topToolbar.onClearTabsOlderThan = { [weak self] age in self?.requestClearTabsOlderThan(age) }
@@ -353,6 +375,29 @@ final class TabOverview: UIView {
         setMode(mode, animated: true)
         collection.scrollToBottom(for: mode)
         TabManagementStore.shared.persistLastOverview(mode == .privateTabs ? .private : .regular)
+    }
+    
+    private func showSyncedTabs() {
+        syncedTabsView.isHidden = false
+        syncedTabsView.reload()
+        SyncData.shared.syncIfStale()
+        // Nothing on this page can be cleared.
+        let regularCount = dataSource?.regularTabs.count ?? 0
+        topToolbar.apply(tabCount: regularCount, visibleTabCount: 0, hasVisibleTab: true)
+        bottomToolbar.apply(tabCount: regularCount, visibleTabCount: 0, hasVisibleTab: true)
+    }
+    
+    private func openSyncedTab(_ url: URL) {
+        // Through the app's own URL scheme, which opens a new tab.
+        var components = URLComponents()
+        components.scheme = "reynard"
+        components.host = "open"
+        components.percentEncodedQuery = "url=" + (url.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
+        guard let link = components.url else {
+            return
+        }
+        requestDone()
+        UIApplication.shared.open(link)
     }
     
     private func requestNewTab() {

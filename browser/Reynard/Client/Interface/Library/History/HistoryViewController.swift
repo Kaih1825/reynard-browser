@@ -85,6 +85,10 @@ final class HistoryViewController: UIViewController, UITableViewDataSource, UITa
     
     private let emptyStateView = SidebarEmptyBackgroundView(message: NSLocalizedString("Your browsing history appears here", comment: ""))
     private var sections: [HistorySection] = []
+    private var loadedLocalItems: [HistorySiteSnapshot] = []
+    /// Visits from the synced copy; negative ids mark them as not deletable here.
+    private var syncedItems: [HistorySiteSnapshot] = []
+    private var syncObserver: NSObjectProtocol?
     private var storeObserver: NSObjectProtocol?
     private var nextOffset = 0
     private var hasMoreItems = true
@@ -132,8 +136,46 @@ final class HistoryViewController: UIViewController, UITableViewDataSource, UITa
         tapGesture.delegate = self
         tableView.addGestureRecognizer(tapGesture)
         
+        syncObserver = NotificationCenter.default.addObserver(
+            forName: .syncedContentDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reloadSyncedHistory() }
+        }
+        
         refreshHistoryPresence()
         reloadHistory()
+        reloadSyncedHistory()
+    }
+    
+    private func reloadSyncedHistory() {
+        guard SyncData.shared.isActive else {
+            if !syncedItems.isEmpty {
+                syncedItems = []
+                reloadHistory()
+            }
+            return
+        }
+        SyncData.shared.content { [weak self] result in
+            let visits = (try? result.get().history) ?? []
+            self?.syncedItems = visits.enumerated().map { index, visit in
+                HistorySiteSnapshot(id: Int64(-index - 1), title: visit.link.title, url: visit.link.url, lastVisitedAt: visit.date)
+            }
+            self?.reloadHistory()
+        }
+    }
+    
+    /// Adds synced visits no older than `cutoff`, one per address per day, preferring local ones.
+    private func merged(_ local: [HistorySiteSnapshot], with synced: [HistorySiteSnapshot], since cutoff: Date?) -> [HistorySiteSnapshot] {
+        let calendar = Calendar.current
+        func key(_ item: HistorySiteSnapshot) -> String {
+            "\(item.url.absoluteString)|\(calendar.startOfDay(for: item.lastVisitedAt).timeIntervalSince1970)"
+        }
+        var seen = Set(local.map(key))
+        return local + synced.filter { item in
+            (cutoff.map { item.lastVisitedAt >= $0 } ?? true) && seen.insert(key(item)).inserted
+        }
     }
     
     required init?(coder: NSCoder) {
@@ -143,6 +185,9 @@ final class HistoryViewController: UIViewController, UITableViewDataSource, UITa
     deinit {
         if let storeObserver {
             NotificationCenter.default.removeObserver(storeObserver)
+        }
+        if let syncObserver {
+            NotificationCenter.default.removeObserver(syncObserver)
         }
     }
     
@@ -155,6 +200,7 @@ final class HistoryViewController: UIViewController, UITableViewDataSource, UITa
     
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        SyncData.shared.syncIfStale()
         installClearHistoryNavigationActionIfNeeded()
     }
     
@@ -201,7 +247,7 @@ final class HistoryViewController: UIViewController, UITableViewDataSource, UITa
                     return
                 }
                 
-                self.updateSearchHeaderVisibility(containsHistory: hasHistory)
+                self.updateSearchHeaderVisibility(containsHistory: hasHistory || !self.syncedItems.isEmpty)
             }
         }
     }
@@ -309,6 +355,15 @@ final class HistoryViewController: UIViewController, UITableViewDataSource, UITa
     // MARK: - Paging
     
     private func appendHistoryPage(_ items: [HistorySiteSnapshot], reset: Bool) {
+        loadedLocalItems = reset ? items : loadedLocalItems + items
+        if !syncedItems.isEmpty {
+            let cutoff = items.count == Fetch.pageSize ? loadedLocalItems.last?.lastVisitedAt : nil
+            sections = HistorySection.make(from: merged(loadedLocalItems, with: syncedItems, since: cutoff))
+            updateEmptyState()
+            tableView.reloadData()
+            return
+        }
+        
         let fetchedSections = HistorySection.make(from: items)
         
         if reset {
@@ -405,7 +460,10 @@ final class HistoryViewController: UIViewController, UITableViewDataSource, UITa
                     return
                 }
                 
-                self.sections = HistorySection.make(from: items)
+                let matches = self.syncedItems.filter {
+                    $0.title.localizedCaseInsensitiveContains(normalizedTerm) || $0.url.absoluteString.localizedCaseInsensitiveContains(normalizedTerm)
+                }
+                self.sections = HistorySection.make(from: self.merged(items, with: Array(matches.prefix(Fetch.searchLimit)), since: nil))
                 self.hasMoreItems = false
                 self.updateEmptyState()
                 self.tableView.reloadData()
@@ -476,7 +534,8 @@ final class HistoryViewController: UIViewController, UITableViewDataSource, UITa
             return
         }
         
-        sections[indexPath.section].items.remove(at: indexPath.row)
+        let removed = sections[indexPath.section].items.remove(at: indexPath.row)
+        loadedLocalItems.removeAll { $0.id == removed.id }
         
         if sections[indexPath.section].items.isEmpty {
             sections.remove(at: indexPath.section)
@@ -545,6 +604,10 @@ final class HistoryViewController: UIViewController, UITableViewDataSource, UITa
         _ tableView: UITableView,
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath
     ) -> UISwipeActionsConfiguration? {
+        if let item = item(at: indexPath), item.id < 0 {
+            return UISwipeActionsConfiguration(actions: [])
+        }
+        
         let deleteAction = UIContextualAction(style: .destructive, title: NSLocalizedString("Delete", comment: "")) { [weak self] _, _, completion in
             guard let self, let item = self.item(at: indexPath) else {
                 completion(false)
@@ -611,7 +674,7 @@ final class HistoryViewController: UIViewController, UITableViewDataSource, UITa
             return UIMenu(title: "", children: [
                 UIMenu(title: "", options: .displayInline, children: [copy]),
                 UIMenu(title: "", options: .displayInline, children: [open]),
-                UIMenu(title: "", options: .displayInline, children: [delete]),
+                UIMenu(title: "", options: .displayInline, children: item.id < 0 ? [] : [delete]),
             ])
         }
     }
