@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """Adds browser.windows to a built GeckoView.framework (plain files, no engine build).
 
 Usage: apply.py <path to GeckoView.framework>
@@ -134,6 +135,24 @@ if "Reynard: translations on iOS" not in text:
 text = prefs.read_text()
 if "browser.translations.enable" not in text:
     prefs.write_text(text + 'pref("browser.translations.enable", true);\n')
+
+# Into Chinese, Japanese or Korean the model often returns a link's tag empty, and
+# the engine then keeps the original English, which piles up in front of the
+# translated sentence that already says it. Drop that leftover text instead.
+merger = next(root.rglob("translations-document.sys.mjs"))
+text = merger.read_text(encoding="utf-8")
+if "Reynard: no leftover originals" not in text:
+    anchor_js = "              removeTextNodes(liveElement);\n            }\n          }\n"
+    assert text.count(anchor_js) == 1
+    text = text.replace(anchor_js, anchor_js + """          // Reynard: no leftover originals.
+          if (
+            /^(zh|ja|ko)\\b/.test(element.ownerDocument.documentElement.lang) &&
+            ["A", "SPAN", "B", "I", "EM", "STRONG"].includes(liveElement.tagName)
+          ) {
+            removeTextNodes(liveElement);
+          }
+""")
+    merger.write_text(text, encoding="utf-8")
 
 # Makes Gecko drop its startup cache, which would otherwise keep the old files.
 (root / ".purgecaches").touch()
