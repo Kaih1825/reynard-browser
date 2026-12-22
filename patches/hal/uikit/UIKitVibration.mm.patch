@@ -1,0 +1,84 @@
+diff --git a/hal/uikit/UIKitVibration.mm b/hal/uikit/UIKitVibration.mm
+new file mode 100644
+index 0000000000..e150649596
+--- /dev/null
++++ b/hal/uikit/UIKitVibration.mm
+@@ -0,0 +1,78 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/* navigator.vibrate() on iOS, through Core Haptics. Built without ARC. */
++
++#include "Hal.h"
++
++#import <CoreHaptics/CoreHaptics.h>
++
++using mozilla::hal::WindowIdentifier;
++
++namespace mozilla {
++namespace hal_impl {
++
++static CHHapticEngine* sEngine = nil;
++static id<CHHapticPatternPlayer> sPlayer = nil;
++
++static void StopPlayer() {
++  [sPlayer stopAtTime:CHHapticTimeImmediate error:nil];
++  [sPlayer release];
++  sPlayer = nil;
++}
++
++void Vibrate(const nsTArray<uint32_t>& pattern, hal::WindowIdentifier&&) {
++  StopPlayer();
++  if (!CHHapticEngine.capabilitiesForHardware.supportsHaptics) {
++    return;
++  }
++
++  // The pattern alternates vibration and pause lengths, in milliseconds.
++  NSMutableArray* events = [NSMutableArray array];
++  NSTimeInterval time = 0;
++  for (size_t i = 0; i < pattern.Length(); i++) {
++    NSTimeInterval duration = pattern[i] / 1000.0;
++    if (i % 2 == 0 && duration > 0) {
++      CHHapticEvent* event = [[CHHapticEvent alloc]
++          initWithEventType:CHHapticEventTypeHapticContinuous
++                 parameters:@[]
++               relativeTime:time
++                   duration:duration];
++      [events addObject:event];
++      [event release];
++    }
++    time += duration;
++  }
++  if (events.count == 0) {
++    return;
++  }
++
++  if (!sEngine) {
++    sEngine = [[CHHapticEngine alloc] initAndReturnError:nil];
++    if (!sEngine) {
++      return;
++    }
++    // Leave audio playing elsewhere alone.
++    sEngine.playsHapticsOnly = YES;
++    sEngine.autoShutdownEnabled = YES;
++  }
++  if (![sEngine startAndReturnError:nil]) {
++    return;
++  }
++
++  CHHapticPattern* hapticPattern = [[CHHapticPattern alloc] initWithEvents:events
++                                                                parameters:@[]
++                                                                     error:nil];
++  if (!hapticPattern) {
++    return;
++  }
++  sPlayer = [[sEngine createPlayerWithPattern:hapticPattern error:nil] retain];
++  [hapticPattern release];
++  [sPlayer startAtTime:CHHapticTimeImmediate error:nil];
++}
++
++void CancelVibrate(hal::WindowIdentifier&&) { StopPlayer(); }
++
++}  // namespace hal_impl
++}  // namespace mozilla
