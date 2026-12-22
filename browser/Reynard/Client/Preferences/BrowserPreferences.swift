@@ -49,6 +49,7 @@ final class BrowserPreferences {
             
             // JIT
             key("JITSettings", "isJITEnabled"): false,
+            key("JITSettings", "isCellularDataEnabled"): false,
             
             // Experimental
             
@@ -1137,6 +1138,11 @@ final class BrowserPreferences {
             set {
                 prefs.set(hasPairingFile && newValue, forSetting: "JITSettings", key: "isJITEnabled")
             }
+        }
+        
+        static var isCellularDataEnabled: Bool {
+            get { prefs.bool(forSetting: "JITSettings", key: "isCellularDataEnabled") }
+            set { prefs.set(newValue, forSetting: "JITSettings", key: "isCellularDataEnabled") }
         }
     }
     

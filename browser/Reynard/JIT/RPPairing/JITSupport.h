@@ -38,6 +38,8 @@ NSString *_Nullable configureNoAckMode(DebugProxyHandle *debugProxy);
 BOOL connectDebugSession(DeviceProvider *provider, DebugSession *session,
                          NSString *targetAddress,
                          NSError *_Nullable *_Nullable error);
+BOOL connectDebugSessionOnProvider(DeviceProvider *provider, DebugSession *session,
+                                   NSError *_Nullable *_Nullable error);
 BOOL detachDebuggerSession(DebugProxyHandle *debugProxy, int32_t pid);
 
 void runDebugService(int32_t pid, DebugSession *session);

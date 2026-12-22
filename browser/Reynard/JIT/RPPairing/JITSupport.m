@@ -236,6 +236,29 @@ BOOL connectDebugSession(DeviceProvider *provider, DebugSession *session, NSStri
     return YES;
 }
 
+// Opens a debug session as new streams inside the provider's existing tunnel, so no
+// new connection to 10.7.0.1 is needed (iOS refuses those on cellular data).
+// session->adapter and session->handshake stay NULL: the provider owns the tunnel.
+BOOL connectDebugSessionOnProvider(DeviceProvider *provider, DebugSession *session, NSError **error) {
+    IdeviceFfiError *ffiError = remote_server_connect_rsd(provider->adapter, provider->handshake, &session->remoteServer);
+    if (ffiError) {
+        if (error) *error = MakeFFIError(RemoteServerConnectFailed, ffiError);
+        idevice_error_free(ffiError);
+        freeDebugSession(session);
+        return NO;
+    }
+    
+    ffiError = debug_proxy_connect_rsd(provider->adapter, provider->handshake, &session->debugProxy);
+    if (ffiError) {
+        if (error) *error = MakeFFIError(DebugProxyConnectFailed, ffiError);
+        idevice_error_free(ffiError);
+        freeDebugSession(session);
+        return NO;
+    }
+    
+    return YES;
+}
+
 static BOOL prepareMemoryRegion(DebugProxyHandle *debugProxy, uint64_t startAddress, uint64_t regionSize, NSError **error) {
     uint64_t endAddress = startAddress + (regionSize == 0 ? 0x4000 : regionSize);
     uint64_t batchSize = 128 * 0x4000;

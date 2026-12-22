@@ -21,6 +21,12 @@ NS_SWIFT_NAME(enableJIT(forPID:hasTXMSupport:));
 
 - (void)detachAllJITSessions NS_SWIFT_NAME(detachAllJITSessions());
 
+/// Cellular data support: open every debug session inside one shared tunnel.
+@property(atomic, assign) BOOL sharesTunnel;
+
+/// Builds the shared tunnel ahead of time.
+- (BOOL)prepareTunnel:(NSError *_Nullable *_Nullable)error NS_SWIFT_NAME(prepareTunnel());
+
 @end
 
 NS_ASSUME_NONNULL_END

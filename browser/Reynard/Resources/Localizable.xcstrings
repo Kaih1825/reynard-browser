@@ -40349,6 +40349,94 @@
           }
         }
       }
+    },
+    "Cellular Data Support" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cellular Data Support"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "蜂窝网络支持"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "行動數據支援"
+          }
+        }
+      }
+    },
+    "Add “Cellular Data Off” Shortcut…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add “Cellular Data Off” Shortcut…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加“关闭蜂窝数据”快捷指令…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入「關閉行動數據」捷徑…"
+          }
+        }
+      }
+    },
+    "Add “Cellular Data On” Shortcut…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add “Cellular Data On” Shortcut…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加“打开蜂窝数据”快捷指令…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入「開啟行動數據」捷徑…"
+          }
+        }
+      }
+    },
+    "Cellular Data Support keeps JIT working on mobile data. If Reynard is opened without Wi-Fi, it runs the two shortcuts below to turn cellular data off for a moment. Add both first, and keep your loopback VPN on." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cellular Data Support keeps JIT working on mobile data. If Reynard is opened without Wi-Fi, it runs the two shortcuts below to turn cellular data off for a moment. Add both first, and keep your loopback VPN on."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "蜂窝网络支持让 JIT 在蜂窝网络下也能运行。没有 Wi-Fi 时打开 Reynard，会运行下面两个快捷指令暂时关闭蜂窝数据。请先添加这两个快捷指令，并保持本地回环 VPN 开启。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "行動數據支援讓 JIT 在行動網路下也能運作。沒有 Wi-Fi 時開啟 Reynard，會執行下面兩個捷徑暫時關閉行動數據。請先加入這兩個捷徑，並保持本機回送 VPN 開啟。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

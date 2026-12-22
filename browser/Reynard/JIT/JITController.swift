@@ -55,6 +55,14 @@ final class JITController {
             presentMissingDDIFailureScreen()
             return
         }
+        
+        if #available(iOS 17.4, *), !usePtraceJIT(),
+           Prefs.JITSettings.isJITEnabled, Prefs.JITSettings.isCellularDataEnabled {
+            JITEnabler.shared.sharesTunnel = true
+            CellularDataCoordinator.shared.start { [weak self] notification in
+                self?.handleChildProcessNotification(notification)
+            }
+        }
     }
     
     private func isDDIMissing() -> Bool {
@@ -346,6 +354,15 @@ final class JITController {
     }
     
     @objc private func handleChildProcessNotification(_ notification: Notification) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.handleChildProcessNotification(notification) }
+            return
+        }
+        
+        guard !CellularDataCoordinator.shared.hold(notification) else {
+            return
+        }
+        
         guard
             let userInfo = notification.userInfo,
             let pidNumber = userInfo["pid"] as? NSNumber,
