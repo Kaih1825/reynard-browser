@@ -34,6 +34,7 @@ final class BrowsingPreferencesViewController: SettingsTableViewController {
         case allWebsites
         case pageZoom
         case reader
+        case passkey
     }
     
     private enum LinksRow: CaseIterable {
@@ -130,6 +131,8 @@ final class BrowsingPreferencesViewController: SettingsTableViewController {
                 cell.textLabel?.text = NSLocalizedString("Page Zoom", comment: "")
             case .reader:
                 cell.textLabel?.text = NSLocalizedString("Reader", comment: "")
+            case .passkey:
+                cell.textLabel?.text = "Passkey（通行密鑰）"
             }
             cell.accessoryType = .disclosureIndicator
             return cell
@@ -175,6 +178,8 @@ final class BrowsingPreferencesViewController: SettingsTableViewController {
                 navigationController?.pushViewController(PageZoomPreferencesViewController(), animated: true)
             case .reader:
                 navigationController?.pushViewController(ReaderPreferencesViewController(), animated: true)
+            case .passkey:
+                navigationController?.pushViewController(PasskeyPreferencesViewController(), animated: true)
             }
         case .links:
             guard LinksRow.allCases.indices.contains(indexPath.row) else {

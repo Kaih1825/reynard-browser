@@ -71,6 +71,8 @@ final class BrowserPreferences {
             key("BrowsingSettings", "showLinkPreviews"): true,
             key("BrowsingSettings", "showImagePreviews"): true,
             key("BrowsingSettings", "openLinksInExternalApps"): true,
+            key("BrowsingSettings", "passkeyMode"): PasskeyMode.automatic.rawValue,
+            key("BrowsingSettings", "passkeyProviderDetected"): false,
             key("BrowsingSettings", "openLinksInNewTabsBehavior"): OpenLinksInNewTabsBehavior.switchTabImmediately.rawValue,
             key("BrowsingSettings", "defaultPageZoomLevel"): PageZoomLevels.defaultLevel,
             key("BrowsingSettings", "useReaderAutomatically"): false,
@@ -325,6 +327,25 @@ final class BrowserPreferences {
             }
             set {
                 prefs.set(newValue.rawValue, forSetting: "BrowsingSettings", key: "openLinksInNewTabsBehavior")
+            }
+        }
+        
+        static var passkeyMode: PasskeyMode {
+            get {
+                let rawValue = prefs.string(forSetting: "BrowsingSettings", key: "passkeyMode") ?? PasskeyMode.automatic.rawValue
+                return PasskeyMode(rawValue: rawValue) ?? .automatic
+            }
+            set {
+                prefs.set(newValue.rawValue, forSetting: "BrowsingSettings", key: "passkeyMode")
+            }
+        }
+        
+        static var passkeyProviderDetected: Bool {
+            get {
+                prefs.bool(forSetting: "BrowsingSettings", key: "passkeyProviderDetected")
+            }
+            set {
+                prefs.set(newValue, forSetting: "BrowsingSettings", key: "passkeyProviderDetected")
             }
         }
         

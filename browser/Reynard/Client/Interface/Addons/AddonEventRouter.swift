@@ -25,6 +25,7 @@ final class AddonEventRouter: AddonEmbedderDelegate {
             return
         }
         AddonRuntime.shared.delegate = self
+        PasskeyPolicyController.refresh()
     }
     
     private func coordinator(owning session: GeckoSession?) -> AddonCoordinator? {
@@ -39,6 +40,7 @@ final class AddonEventRouter: AddonEmbedderDelegate {
     
     func addonController(_ controller: AddonRuntime, didUpdate addon: Addon) {
         coordinators.forEach { $0.addonController(controller, didUpdate: addon) }
+        PasskeyPolicyController.refresh()
     }
     
     func addonController(_ controller: AddonRuntime, didFailInstall failure: AddonInstallFailure) {
