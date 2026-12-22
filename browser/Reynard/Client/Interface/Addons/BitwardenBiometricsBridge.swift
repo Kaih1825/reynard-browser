@@ -9,6 +9,8 @@
 
 import Foundation
 import GeckoView
+import LocalAuthentication
+import Security
 
 @MainActor
 final class BitwardenBiometricsBridge {
@@ -99,15 +101,95 @@ private final class BitwardenConnection: AddonPortDelegate {
         port.postMessage(message)
     }
     
-    // Unlocking needs a stored user key, which is not implemented yet.
     private func answer(_ requestID: UInt64, kind: String, userID: String) {
-        guard let bridge else { return }
         NSLog("BitwardenBridge: extension asked %@", kind)
         switch kind {
         case "status":
-            rbw_reply(bridge, requestID, "NotEnabled")
+            reply(requestID, BitwardenKeyStore.status(userID: userID))
+        case "unlock":
+            authenticate(reason: "解鎖 Bitwarden") { context in
+                let key = context.flatMap { BitwardenKeyStore.load(userID: userID, context: $0) }
+                NSLog("BitwardenBridge: unlock %@", key == nil ? "refused" : "returned a key")
+                self.reply(requestID, key)
+            }
+        case "authenticate":
+            authenticate(reason: "確認是你本人") { context in
+                self.reply(requestID, context == nil ? "false" : "true")
+            }
         default:
-            rbw_reply(bridge, requestID, nil)
+            reply(requestID, nil)
         }
+    }
+    
+    private func authenticate(reason: String, completion: @escaping @MainActor (LAContext?) -> Void) {
+        let context = LAContext()
+        context.localizedFallbackTitle = ""
+        context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { success, _ in
+            DispatchQueue.main.async {
+                completion(success ? context : nil)
+            }
+        }
+    }
+    
+    private func reply(_ requestID: UInt64, _ value: String?) {
+        guard let bridge else { return }
+        rbw_reply(bridge, requestID, value)
+    }
+}
+
+// The Bitwarden user key, readable only after Face ID or Touch ID and never leaving this device.
+// Changing the enrolled biometrics discards it.
+enum BitwardenKeyStore {
+    private static let service = "com.minh-ton.Reynard.bitwarden-user-key"
+    
+    private static func query(userID: String) -> [String: Any] {
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: userID,
+        ]
+    }
+    
+    static func status(userID: String) -> String {
+        guard LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else {
+            return "HardwareUnavailable"
+        }
+        // Look for the item without prompting.
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        var item = query(userID: userID)
+        item[kSecUseAuthenticationContext as String] = context
+        let result = SecItemCopyMatching(item as CFDictionary, nil)
+        return result == errSecSuccess || result == errSecInteractionNotAllowed ? "Available" : "NotEnabled"
+    }
+    
+    static func load(userID: String, context: LAContext) -> String? {
+        var item = query(userID: userID)
+        item[kSecUseAuthenticationContext as String] = context
+        item[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(item as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else {
+            NSLog("BitwardenBridge: keychain read failed %d", status)
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
+    }
+    
+    @discardableResult
+    static func save(_ key: String, userID: String) -> OSStatus {
+        SecItemDelete(query(userID: userID) as CFDictionary)
+        guard let access = SecAccessControlCreateWithFlags(
+            nil,
+            kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+            .biometryCurrentSet,
+            nil
+        ) else {
+            return errSecParam
+        }
+        var item = query(userID: userID)
+        item[kSecAttrAccessControl as String] = access
+        item[kSecValueData as String] = Data(key.utf8)
+        return SecItemAdd(item as CFDictionary, nil)
     }
 }
