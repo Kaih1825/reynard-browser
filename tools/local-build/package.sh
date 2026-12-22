@@ -18,6 +18,8 @@ cp "$BUILT"/Reynard*.shortcut "$A/"
 cp "$BUILT/Frameworks/GeckoView.framework/GeckoView" "$A/Frameworks/GeckoView.framework/GeckoView"
 plutil -replace NSFaceIDUsageDescription -string "$(plutil -extract NSFaceIDUsageDescription raw "$BUILT/Info.plist")" "$A/Info.plist"
 python3 -I "$REPO/tools/addon-windows/apply.py" "$A/Frameworks/GeckoView.framework"
+# "以 Reynard 開啟" in the share sheet's action list.
+python3 -I "$S/scripts/add-action.py" "$A"
 (cd "$W" && zip -qry "$OUT" Payload)
 rm -rf "$W"
 ls -lh "$OUT"
