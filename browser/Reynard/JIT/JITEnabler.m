@@ -131,7 +131,7 @@
         DebugSession session = {0};
         IdeviceFfiError *ffiError = NULL;
         
-        if (!connectDebugSession(provider, &session, @"10.7.0.1", error)) return NO;
+        if (![self connectSession:&session provider:provider error:error]) return NO;
         
         ProcessControlHandle *processControl = NULL;
         ffiError = process_control_new(session.remoteServer, &processControl);
@@ -164,8 +164,6 @@
         logger([NSString stringWithFormat:@"Attach response for pid %d: %@", pid, attachResponse.length > 0 ? @"<stop packet>" : @"<no response>"]);
         
         if (hasTXMSupport) {
-            registerJITEndpointForPID(pid, @"10.7.0.1", 49152);
-            
             DebugSession *persistentSession = malloc(sizeof(*persistentSession));
             if (!persistentSession) {
                 freeDebugSession(&session);
@@ -195,6 +193,36 @@
     }
     
     return NO;
+}
+
+// Tabs share one tunnel. If it has died, build a new one and try once more
+// (that only succeeds on Wi-Fi or with cellular data off).
+- (BOOL)connectSession:(DebugSession *)session provider:(DeviceProvider *)provider error:(NSError **)error {
+    __block BOOL connected = NO;
+    __block NSError *connectError = nil;
+    
+    dispatch_sync(self.providerQueue, ^{
+        DeviceProvider *current = self.sharedProvider ?: provider;
+        NSError *firstError = nil;
+        connected = connectDebugSessionOnProvider(current, session, &firstError);
+        if (connected) return;
+        
+        logger([NSString stringWithFormat:@"Shared tunnel failed, rebuilding: %@", firstError.localizedDescription]);
+        NSError *retryError = nil;
+        DeviceProvider *replacement = createDeviceProvider(pairingFilePath(), @"10.7.0.1", &retryError);
+        if (!replacement) {
+            connectError = retryError;
+            return;
+        }
+        
+        // The old provider is not freed: running debug sessions may still use it.
+        self.sharedProvider = replacement;
+        connected = connectDebugSessionOnProvider(replacement, session, &retryError);
+        connectError = retryError;
+    });
+    
+    if (!connected && error) *error = connectError;
+    return connected;
 }
 
 - (void)prewarm {
