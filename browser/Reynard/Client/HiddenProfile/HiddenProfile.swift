@@ -123,6 +123,11 @@ enum HiddenProfile {
         
         ordinaryWindow?.makeKeyAndVisible()
         BrowserWindowManager.shared.browsers.forEach { $0.sessionManager.setApplicationForeground(true) }
+        // Come back to a page, not to the private screen the entrance is on.
+        if let browser = BrowserWindowManager.shared.browsers.first(where: { $0.viewIfLoaded?.window === ordinaryWindow }) {
+            browser.tabManager.selectLastRegularTab()
+            browser.setTabOverviewVisible(false, animated: false)
+        }
         // Anything the ordinary screen reloaded meanwhile read the hidden stores.
         for name: Notification.Name in [.bookmarkStoreDidChange, .historyStoreDidChange, .recentlyClosedTabsDidChange] {
             NotificationCenter.default.post(name: name, object: nil)

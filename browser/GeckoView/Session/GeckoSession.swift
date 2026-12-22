@@ -41,6 +41,7 @@ public class GeckoSession {
     
     public let isAddonPopup: Bool
     public let isPrivateMode: Bool
+    public let sessionContextID: String?
     public private(set) var settings: GeckoSessionSettings
     
     let dispatcher: GeckoEventDispatcherWrapper = GeckoEventDispatcherWrapper()
@@ -176,11 +177,13 @@ public class GeckoSession {
     public init(
         settings: GeckoSessionSettings = .default,
         isPrivateMode: Bool = false,
-        isAddonPopup: Bool = false
+        isAddonPopup: Bool = false,
+        sessionContextID: String? = nil
     ) {
         self.settings = settings
         self.isPrivateMode = isPrivateMode
         self.isAddonPopup = isAddonPopup
+        self.sessionContextID = sessionContextID
         
         for sessionHandler in sessionHandlers {
             for type in sessionHandler.events {
@@ -218,8 +221,8 @@ public class GeckoSession {
             "allowJavascript": true,
             "fullAccessibilityTree": false,
             "isExtensionPopup": isAddonPopup,
-            "sessionContextId": nil,
-            "unsafeSessionContextId": nil,
+            "sessionContextId": sessionContextID,
+            "unsafeSessionContextId": sessionContextID,
         ]
         
         let modules: [String: Bool] = Dictionary(

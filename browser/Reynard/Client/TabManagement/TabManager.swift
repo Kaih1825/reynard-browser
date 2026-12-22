@@ -690,6 +690,13 @@ final class TabManager: NSObject {
     
     // MARK: - Selection
     
+    /// The ordinary tab last looked at, whatever mode is showing now.
+    func selectLastRegularTab() {
+        if let tab = regularTabList.selectedTab ?? regularTabs.last {
+            selectTab(tab)
+        }
+    }
+    
     func selectTab(_ tab: Tab) {
         guard let index = index(of: tab) else {
             return

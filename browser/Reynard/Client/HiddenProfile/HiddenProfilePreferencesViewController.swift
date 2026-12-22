@@ -36,7 +36,7 @@ final class HiddenProfilePreferencesViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch sections[section][0] {
         case .enabled:
-            return "在私密瀏覽畫面的狐狸上連點 10 下，通過 Face ID 後進入。在裡面連點分頁按鈕 3 下，或離開 App，就回到一般畫面。分頁、紀錄、書籤和網站登入分開；附加元件共用。"
+            return nil
         case .hidesMedia:
             return "不把隱藏 Profile 播放的內容顯示在控制中心和鎖定畫面。"
         case .rebuild:
@@ -96,6 +96,18 @@ final class HiddenProfilePreferencesViewController: UITableViewController {
         
         HiddenProfile.isEnabled = toggle.isOn
         tableView.reloadData()
+        guard toggle.isOn else {
+            return
+        }
+        
+        // Said once, here: left on the page it would tell anyone how to get in.
+        let alert = UIAlertController(
+            title: "已啟用",
+            message: "在私密瀏覽畫面的狐狸上連點 10 下，通過 Face ID 後進入。\n\n在裡面連點分頁按鈕 3 下，或離開 App，就回到一般畫面。\n\n分頁、紀錄、書籤和網站登入分開；附加元件共用。這段說明只在開啟時顯示。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "知道了", style: .default))
+        present(alert, animated: true)
     }
     
     @objc private func hidesMediaChanged(_ toggle: UISwitch) {
