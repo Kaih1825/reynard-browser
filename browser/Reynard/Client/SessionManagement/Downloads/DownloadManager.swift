@@ -170,7 +170,7 @@ final class DownloadManager {
                 initiatorID: initiatorID,
                 url: response.uri,
                 isPrivate: isPrivate,
-                destinationURL: store.makeUniqueDestinationURL(for: fileName),
+                destinationURL: self.store.makeUniqueDestinationURL(for: fileName),
                 addedAt: Date(),
                 mimeType: response.mimeType,
                 contentLength: response.contentLength,
@@ -178,7 +178,7 @@ final class DownloadManager {
                 response: response
             )
             self.fetchDownloads[download.id] = download
-            store.save(
+            self.store.save(
                 self.makePersistedEntry(for: download, state: .inProgress)
             )
             self.startLocked(download)
@@ -194,7 +194,7 @@ final class DownloadManager {
         mimeType: String?
     ) -> WebExtensionDownloadItem {
         return stateQueue.sync {
-            let destinationURL = store.makeUniqueDestinationURL(for: fileName)
+            let destinationURL = self.store.makeUniqueDestinationURL(for: fileName)
             let localFilePath = FileManager.default.temporaryDirectory
                 .appendingPathComponent(
                     "WebExtension-\(UUID().uuidString)",
@@ -215,7 +215,7 @@ final class DownloadManager {
                 addedAt: addedAt
             )
             self.capturedDownloads[localFilePath] = active
-            store.save(
+            self.store.save(
                 self.makePersistedEntry(for: active, state: .inProgress)
             )
             self.postDidStartDownload()
@@ -238,23 +238,23 @@ final class DownloadManager {
                 return
             }
             
-            let imported = succeeded && store.importFile(
+            let imported = succeeded && self.store.importFile(
                 from: URL(fileURLWithPath: localFilePath),
                 to: active.destinationURL
             )
             guard imported else {
-                store.save(
+                self.store.save(
                     self.makePersistedEntry(for: active, state: .failed)
                 )
                 self.postDidChange()
                 return
             }
             
-            let fileSize = store.resolvedFileSize(at: active.destinationURL) ?? 0
-            store.save(
+            let fileSize = self.store.resolvedFileSize(at: active.destinationURL) ?? 0
+            self.store.save(
                 self.makePersistedEntry(for: active, state: .completed, fileSize: fileSize)
             )
-            store.markUnviewed(id: active.id, initiatorID: active.initiatorID)
+            self.store.markUnviewed(id: active.id, initiatorID: active.initiatorID)
             self.postDidChange()
         }
     }
@@ -277,7 +277,7 @@ final class DownloadManager {
                 download.state = .cancelled
                 download.response?.body?.close()
                 try? FileManager.default.removeItem(at: download.destinationURL)
-                store.save(
+                self.store.save(
                     self.makePersistedEntry(for: download, state: .cancelled)
                 )
                 self.postDidChange()
@@ -289,7 +289,7 @@ final class DownloadManager {
             }
             
             self.capturedDownloads.removeValue(forKey: captured.localFilePath)
-            store.save(
+            self.store.save(
                 self.makePersistedEntry(for: captured, state: .cancelled)
             )
             self.postDidChange()
@@ -306,7 +306,7 @@ final class DownloadManager {
             download.state = .paused
             download.bytesPerSecond = 0
             download.lastProgressSample = nil
-            store.save(
+            self.store.save(
                 self.makePersistedEntry(for: download, state: .paused)
             )
             self.postDidChange()
@@ -322,7 +322,7 @@ final class DownloadManager {
             
             guard FileManager.default.fileExists(atPath: download.destinationURL.path) else {
                 self.fetchDownloads.removeValue(forKey: id)
-                store.save(
+                self.store.save(
                     self.makePersistedEntry(for: download, state: .failed)
                 )
                 self.postDidChange()
@@ -330,7 +330,7 @@ final class DownloadManager {
             }
             
             download.state = .downloading
-            store.save(
+            self.store.save(
                 self.makePersistedEntry(for: download, state: .inProgress)
             )
             self.startLocked(download)
@@ -340,14 +340,14 @@ final class DownloadManager {
     
     func retry(id: UUID) {
         stateQueue.async {
-            guard let entry = store.entry(id: id),
+            guard let entry = self.store.entry(id: id),
                   entry.effectiveState == .failed else {
                 return
             }
             
             let download = self.makeDownload(from: entry)
             self.fetchDownloads[id] = download
-            store.save(
+            self.store.save(
                 self.makePersistedEntry(for: download, state: .inProgress)
             )
             self.startLocked(download)
@@ -363,7 +363,7 @@ final class DownloadManager {
             initiatorID: UUID(),
             url: entry.sourceURLString,
             isPrivate: entry.isPrivate ?? false,
-            destinationURL: store.fileURL(for: entry),
+            destinationURL: self.store.fileURL(for: entry),
             addedAt: entry.addedAt,
             mimeType: entry.mimeType,
             contentLength: nil,
@@ -555,14 +555,14 @@ final class DownloadManager {
         download.state = .completed
         download.response = nil
         fetchDownloads.removeValue(forKey: download.id)
-        store.save(
+        self.store.save(
             makePersistedEntry(
                 for: download,
                 state: .completed,
-                fileSize: store.resolvedFileSize(at: download.destinationURL) ?? download.downloadedBytes
+                fileSize: self.store.resolvedFileSize(at: download.destinationURL) ?? download.downloadedBytes
             )
         )
-        store.markUnviewed(id: download.id, initiatorID: download.initiatorID)
+        self.store.markUnviewed(id: download.id, initiatorID: download.initiatorID)
         postDidChange()
     }
     
@@ -575,7 +575,7 @@ final class DownloadManager {
         download.state = .failed
         download.response = nil
         fetchDownloads.removeValue(forKey: download.id)
-        store.save(
+        self.store.save(
             makePersistedEntry(for: download, state: .failed)
         )
         postDidChange()
@@ -699,7 +699,7 @@ final class DownloadManager {
         let activeItems = (fetchItems + capturedItems)
             .sorted { $0.addedAt > $1.addedAt }
         
-        return DownloadStoreSnapshot(items: activeItems + store.finishedItems())
+        return DownloadStoreSnapshot(items: activeItems + self.store.finishedItems())
     }
     
     private func makeSummaryLocked(for initiatorID: UUID) -> DownloadStoreSummary {
@@ -726,7 +726,7 @@ final class DownloadManager {
         return DownloadStoreSummary(
             activeCount: activeProgress.count,
             aggregateProgress: min(max(aggregateProgress, 0), 1),
-            hasUnviewedCompletedDownloads: store.hasUnviewedDownloads(for: initiatorID)
+            hasUnviewedCompletedDownloads: self.store.hasUnviewedDownloads(for: initiatorID)
         )
     }
     
