@@ -303,7 +303,7 @@ enum BitwardenLoginPrompt {
             preferredStyle: .alert
         )
         alert.addTextField {
-            $0.keyboardType = .numberPad
+            $0.keyboardType = .asciiCapableNumberPad
             $0.textContentType = .oneTimeCode
         }
         alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: ""), style: .cancel) { _ in
