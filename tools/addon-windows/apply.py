@@ -166,22 +166,26 @@ if "Reynard: misplaced sentences" not in text:
           const before = liveElement.textContent.trim().length;
           const after = translatedNode.textContent.trim().length;
           const footnote = liveElement.tagName === "SUP";
+          // The model often repeats a footnote further on; show it once, as it was.
+          const repeated =
+            footnote &&
+            translatedNodes.filter(
+              other => getDataset(asElement(other))?.mozTranslationsId === liveElementId
+            ).length > 1;
           if (
+            repeated ||
             (footnote && after > before + 4) ||
             (liveElement.tagName === "A" && after > before * 1.5 + 6)
           ) {
             let sentence = translatedNode.textContent;
             if (footnote) {
-              sentence = sentence.replace(/\\[?\\d*\\]\\s*$/, "");
+              sentence = /^[\\[\\]\\d\\s,]*$/.test(sentence)
+                ? ""
+                : sentence.replace(/\\[?\\d*\\]\\s*$/, "");
             }
             liveTree.appendChild(element.ownerDocument.createTextNode(sentence));
-            // The model often repeats the footnote further on; show it once.
-            const repeated = translatedNodes.some(
-              (other, i) =>
-                i !== translatedIndex &&
-                getDataset(asElement(other))?.mozTranslationsId === liveElementId
-            );
-            if (footnote && !repeated && !clonedNodes.has(liveElementId)) {
+            // A clone means the footnote is already in place.
+            if (footnote && !clonedNodes.has(liveElementId)) {
               liveTree.appendChild(liveElement);
             }
             continue;
