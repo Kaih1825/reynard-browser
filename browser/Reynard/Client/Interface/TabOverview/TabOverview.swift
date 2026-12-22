@@ -380,7 +380,7 @@ final class TabOverview: UIView {
     private func showSyncedTabs() {
         syncedTabsView.isHidden = false
         syncedTabsView.reload()
-        SyncData.shared.syncIfStale()
+        syncedTabsView.syncNow()
         // Nothing on this page can be cleared.
         let regularCount = dataSource?.regularTabs.count ?? 0
         topToolbar.apply(tabCount: regularCount, visibleTabCount: 0, hasVisibleTab: true)

@@ -34,7 +34,7 @@ final class FirefoxSyncViewController: UITableViewController {
     """
 
     private var email: String?
-    private var status = Self.notice
+    private var status = FirefoxSyncViewController.notice
     private var isBusy = false
 
     init() {
