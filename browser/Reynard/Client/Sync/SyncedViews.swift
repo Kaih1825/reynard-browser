@@ -7,15 +7,38 @@
 
 import UIKit
 
+@MainActor
 enum SyncedLinkCell {
     static func make(_ link: SyncedLink) -> UITableViewCell {
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
         cell.textLabel?.text = link.title.isEmpty ? link.url.absoluteString : link.title
         cell.detailTextLabel?.text = link.url.host ?? link.url.absoluteString
         cell.detailTextLabel?.textColor = .secondaryLabel
-        cell.imageView?.image = UIImage(systemName: "globe")
         cell.imageView?.tintColor = .secondaryLabel
+        if let favicon = FaviconStore.shared.cachedFavicon(for: link.url) {
+            cell.imageView?.image = sized(favicon)
+            return cell
+        }
+        cell.imageView?.image = sized(UIImage(systemName: "globe")?.withTintColor(.secondaryLabel))
+        Task { @MainActor [weak cell] in
+            guard let favicon = await FaviconStore.shared.favicon(for: link.url) else {
+                return
+            }
+            cell?.imageView?.image = sized(favicon)
+            cell?.setNeedsLayout()
+        }
         return cell
+    }
+
+    /// Favicons come in many sizes; rows need them all the same.
+    private static func sized(_ image: UIImage?) -> UIImage? {
+        guard let image else {
+            return nil
+        }
+        let size = CGSize(width: 24, height: 24)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
     }
 
     static func folder(title: String) -> UITableViewCell {
@@ -91,11 +114,21 @@ final class SyncedTabsView: UIView, UITableViewDataSource, UITableViewDelegate {
         emptyLabel.textAlignment = .center
         emptyLabel.numberOfLines = 0
         tableView.backgroundView = emptyLabel
+        let refresh = UIRefreshControl()
+        refresh.addTarget(self, action: #selector(syncNow), for: .valueChanged)
+        tableView.refreshControl = refresh
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .syncedContentDidChange, object: nil)
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    /// Fetches the other devices' latest tabs, on pull down and when the page is shown.
+    @objc func syncNow() {
+        SyncData.shared.sync(localTabs: FirefoxSyncViewController.openTabs()) { [weak self] _ in
+            self?.tableView.refreshControl?.endRefreshing()
+        }
     }
 
     @objc func reload() {
