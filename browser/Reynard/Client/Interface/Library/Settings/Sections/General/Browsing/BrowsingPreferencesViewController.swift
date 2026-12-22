@@ -12,6 +12,7 @@ final class BrowsingPreferencesViewController: SettingsTableViewController {
         case previews
         case content
         case links
+        case more
         
         var text: SettingsSectionText {
             switch self {
@@ -21,6 +22,8 @@ final class BrowsingPreferencesViewController: SettingsTableViewController {
                 return SettingsSectionText(headerTitle: NSLocalizedString("Content", comment: "Browsing settings section title"))
             case .links:
                 return SettingsSectionText(headerTitle: NSLocalizedString("Links", comment: "Browsing settings section title"))
+            case .more:
+                return SettingsSectionText()
             }
         }
     }
@@ -83,6 +86,8 @@ final class BrowsingPreferencesViewController: SettingsTableViewController {
             return ContentRow.allCases.count
         case .links:
             return LinksRow.allCases.count
+        case .more:
+            return 1
         }
     }
     
@@ -132,8 +137,13 @@ final class BrowsingPreferencesViewController: SettingsTableViewController {
             case .reader:
                 cell.textLabel?.text = NSLocalizedString("Reader", comment: "")
             case .passkey:
-                cell.textLabel?.text = "Passkey（通行密鑰）"
+                cell.textLabel?.text = NSLocalizedString("Passkey", comment: "")
             }
+            cell.accessoryType = .disclosureIndicator
+            return cell
+        case .more:
+            let cell = SettingsTableViewCell(style: .default, reuseIdentifier: nil)
+            cell.textLabel?.text = NSLocalizedString("Hidden Profile", comment: "")
             cell.accessoryType = .disclosureIndicator
             return cell
         case .links:

@@ -8,33 +8,33 @@ import UIKit
 extension BrowserViewController {
     func addWebApp(title: String, url: URL) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let app = WebAppStore.shared.add(name: trimmed.isEmpty ? (url.host ?? "網頁 App") : trimmed, url: url)
+        let app = WebAppStore.shared.add(name: trimmed.isEmpty ? (url.host ?? NSLocalizedString("Web App", comment: "")) : trimmed, url: url)
         presentWebAppOptions(app)
     }
     
     private func presentWebAppOptions(_ app: WebApp) {
         let alert = UIAlertController(
-            title: "已加入網頁 App",
-            message: "建議用捷徑，點主畫面圖示會直接開 Reynard：\n按「加入捷徑」→ 在捷徑 App 貼上連結（已幫你拷貝）→ 在捷徑的分享選單選「加入主畫面」。\n想用網站圖示：先按「儲存網站圖示」存到「檔案」，加入主畫面時點圖示 →「選擇檔案」。\n\n描述檔的圖示在部分 iOS 版本會先經過 Safari。\n\n免責說明：這是實驗功能，捷徑與描述檔都要由你自己確認加入。",
+            title: NSLocalizedString("Web App Added", comment: ""),
+            message: NSLocalizedString("A shortcut works best: tapping its Home Screen icon opens Reynard directly.\nTap “Add Shortcut”, paste the link (already copied) in Shortcuts, then choose “Add to Home Screen” from the shortcut’s share menu.\nTo use the site’s icon, first tap “Save Site Icon” to put it in Files, then tap the icon while adding and choose “Choose File”.\n\nOn some iOS versions a profile icon opens Safari first.\n\nDisclaimer: this is experimental. You confirm adding the shortcut or profile yourself.", comment: ""),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: "加入捷徑", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Add Shortcut", comment: ""), style: .default) { [weak self] _ in
             UIPasteboard.general.string = app.launchURL.absoluteString
             self?.shareWebAppShortcut()
         })
-        alert.addAction(UIAlertAction(title: "儲存網站圖示", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Save Site Icon", comment: ""), style: .default) { [weak self] _ in
             self?.shareWebAppIcon(app)
         })
-        alert.addAction(UIAlertAction(title: "產生描述檔", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Create Profile", comment: ""), style: .default) { [weak self] _ in
             self?.shareWebAppProfile(app)
         })
-        alert.addAction(UIAlertAction(title: "拷貝連結", style: .default) { _ in
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Copy Link", comment: ""), style: .default) { _ in
             UIPasteboard.general.string = app.launchURL.absoluteString
         })
-        alert.addAction(UIAlertAction(title: "現在打開", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Open Now", comment: ""), style: .default) { [weak self] _ in
             self?.openWebApp(id: app.id)
         })
-        alert.addAction(UIAlertAction(title: "好", style: .cancel))
+        alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: ""), style: .cancel))
         present(alert, animated: true)
     }
     
@@ -67,8 +67,8 @@ extension BrowserViewController {
     private func shareWebAppIcon(_ app: WebApp) {
         Task { @MainActor in
             guard let data = await FaviconStore.shared.favicon(for: app.url)?.pngData() else {
-                let alert = UIAlertController(title: "找不到網站圖示", message: nil, preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: "好", style: .cancel) { [weak self] _ in
+                let alert = UIAlertController(title: NSLocalizedString("No Site Icon Found", comment: ""), message: nil, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: ""), style: .cancel) { [weak self] _ in
                     self?.presentWebAppOptions(app)
                 })
                 present(alert, animated: true)

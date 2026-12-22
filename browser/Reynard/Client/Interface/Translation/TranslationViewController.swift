@@ -18,6 +18,11 @@ final class TranslationViewController: UITableViewController {
         case source, target, translate, restore
     }
     
+    private static func localizedName(_ code: String, _ fallback: String?) -> String {
+        let locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+        return locale.localizedString(forIdentifier: code) ?? fallback ?? code
+    }
+    
     private static let targetKey = "Translation.TargetLanguage"
     
     private let session: GeckoSession?
@@ -65,24 +70,28 @@ final class TranslationViewController: UITableViewController {
     
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = session == nil ? "翻譯" : "翻譯網頁"
+        title = session == nil ? NSLocalizedString("Translation", comment: "") : NSLocalizedString("Translate Page", comment: "")
         if session != nil {
             navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
         }
         if session != nil, #available(iOS 15.0, *) {
             navigationController?.sheetPresentationController?.detents = [.medium()]
         }
-        status = "讀取語言清單…"
+        status = NSLocalizedString("Loading languages…", comment: "")
         Task { @MainActor in
             do {
-                (sources, targets) = try await TranslationsController.languages()
+                let languages = try await TranslationsController.languages()
+                let localized = { (language: TranslationLanguage) in
+                    TranslationLanguage(code: language.code, name: Self.localizedName(language.code, language.name))
+                }
+                (sources, targets) = (languages.sources.map(localized), languages.targets.map(localized))
                 status = nil
                 tableView.reloadData()
                 if session == nil {
                     models = try await TranslationsController.models()
                 }
             } catch {
-                status = "無法讀取語言清單：\(error.localizedDescription)"
+                status = String(format: NSLocalizedString("Couldn’t load languages: %@", comment: ""), error.localizedDescription)
             }
             tableView.reloadData()
         }
@@ -93,7 +102,7 @@ final class TranslationViewController: UITableViewController {
     }
     
     private func name(of code: String) -> String {
-        return (targets + sources).first { $0.code == code }?.name ?? code
+        return Self.localizedName(code, (targets + sources).first { $0.code == code }?.name)
     }
     
     private func sizeText(_ bytes: Int64) -> String {
@@ -101,7 +110,7 @@ final class TranslationViewController: UITableViewController {
     }
     
     private var downloadedModels: [TranslationModel] {
-        return models.filter(\.isDownloaded).sorted { $0.name < $1.name }
+        return models.filter(\.isDownloaded).sorted { name(of: $0.code) < name(of: $1.code) }
     }
     
     // MARK: - Actions
@@ -124,7 +133,7 @@ final class TranslationViewController: UITableViewController {
             return
         }
         guard source != target else {
-            status = "原文和目標語言相同。"
+            status = NSLocalizedString("The page is already in that language.", comment: "")
             tableView.reloadData()
             return
         }
@@ -133,7 +142,7 @@ final class TranslationViewController: UITableViewController {
             guard size > 0 else {
                 return run(session, from: source)
             }
-            confirm("要下載 \(sizeText(size)) 的語言模型嗎？", action: "下載並翻譯") { [weak self] in
+            confirm(String(format: NSLocalizedString("Download %@ of language models?", comment: ""), sizeText(size)), action: NSLocalizedString("Download and Translate", comment: "")) { [weak self] in
                 self?.run(session, from: source)
             }
         }
@@ -141,14 +150,14 @@ final class TranslationViewController: UITableViewController {
     
     private func run(_ session: GeckoSession, from source: String) {
         busy = "page"
-        status = "翻譯中…第一次使用需要等模型下載。"
+        status = NSLocalizedString("Translating… the first time waits for the model download.", comment: "")
         tableView.reloadData()
         Task { @MainActor in
             do {
                 try await session.translate(from: source, to: target)
                 dismiss(animated: true)
             } catch {
-                status = "翻譯失敗：\(error.localizedDescription)"
+                status = String(format: NSLocalizedString("Translation failed: %@", comment: ""), error.localizedDescription)
             }
             busy = nil
             tableView.reloadData()
@@ -173,7 +182,7 @@ final class TranslationViewController: UITableViewController {
     }
     
     private func delete(_ model: TranslationModel) {
-        confirm("要刪除「\(model.name)」的語言模型嗎？", action: "刪除") { [weak self] in
+        confirm(String(format: NSLocalizedString("Delete the %@ language model?", comment: ""), name(of: model.code)), action: "刪除") { [weak self] in
             self?.change(model)
         }
     }
@@ -195,7 +204,7 @@ final class TranslationViewController: UITableViewController {
                 models = try await TranslationsController.models()
                 status = nil
             } catch {
-                status = "操作失敗：\(error.localizedDescription)"
+                status = error.localizedDescription
             }
             busy = nil
             tableView.reloadData()
@@ -204,7 +213,7 @@ final class TranslationViewController: UITableViewController {
     
     private func confirm(_ title: String, action: String, then: @escaping () -> Void) {
         let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: ""), style: .cancel))
         alert.addAction(UIAlertAction(title: action, style: .default) { _ in then() })
         present(alert, animated: true)
     }
@@ -223,13 +232,13 @@ final class TranslationViewController: UITableViewController {
     }
     
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        return sections[section] == .models ? "語言模型" : nil
+        return sections[section] == .models ? NSLocalizedString("Language Models", comment: "") : nil
     }
     
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch sections[section] {
         case .page: return status
-        case .models: return "翻譯在手機上執行，網頁內容不會送出去。"
+        case .models: return NSLocalizedString("Translation runs on this phone; page content is not sent anywhere.", comment: "")
         }
     }
     
@@ -240,23 +249,23 @@ final class TranslationViewController: UITableViewController {
         case .page:
             switch rows[indexPath.row] {
             case .source:
-                cell.textLabel?.text = "原文"
-                cell.detailTextLabel?.text = source.map { name(of: $0) } ?? "請選擇"
+                cell.textLabel?.text = NSLocalizedString("Original Language", comment: "")
+                cell.detailTextLabel?.text = source.map { name(of: $0) } ?? NSLocalizedString("Choose", comment: "")
                 cell.accessoryType = .disclosureIndicator
             case .target:
-                cell.textLabel?.text = "翻譯成"
+                cell.textLabel?.text = NSLocalizedString("Translate Into", comment: "")
                 cell.detailTextLabel?.text = name(of: target)
                 cell.accessoryType = .disclosureIndicator
             case .translate:
-                cell.textLabel?.text = "翻譯"
+                cell.textLabel?.text = NSLocalizedString("Translate", comment: "")
                 cell.textLabel?.textColor = actionColor
             case .restore:
-                cell.textLabel?.text = "顯示原文"
+                cell.textLabel?.text = NSLocalizedString("Show Original", comment: "")
                 cell.textLabel?.textColor = actionColor
             }
         case .models:
             guard indexPath.row < downloadedModels.count else {
-                cell.textLabel?.text = "下載語言模型…"
+                cell.textLabel?.text = NSLocalizedString("Download a Language…", comment: "")
                 cell.textLabel?.textColor = actionColor
                 if busy != nil {
                     let spinner = UIActivityIndicatorView(style: .medium)
@@ -266,7 +275,7 @@ final class TranslationViewController: UITableViewController {
                 return cell
             }
             let model = downloadedModels[indexPath.row]
-            cell.textLabel?.text = model.name
+            cell.textLabel?.text = name(of: model.code)
             cell.detailTextLabel?.text = sizeText(model.size)
         }
         return cell
@@ -313,7 +322,7 @@ private final class TranslationLanguagePicker: UITableViewController {
     
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "選擇語言"
+        title = NSLocalizedString("Choose Language", comment: "")
     }
     
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {

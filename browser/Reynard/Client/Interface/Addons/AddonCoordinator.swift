@@ -192,8 +192,8 @@ final class AddonCoordinator: NSObject, AddonEmbedderDelegate {
         guard !code.localizedCaseInsensitiveContains("cancel") else {
             return
         }
-        let name = failure.extensionName ?? failure.extensionID ?? "擴充功能"
-        delegate?.presentAddonAlert(self, title: "安裝失敗", message: "\(name)：\(code)")
+        let name = failure.extensionName ?? failure.extensionID ?? NSLocalizedString("Extension", comment: "")
+        delegate?.presentAddonAlert(self, title: NSLocalizedString("Installation Failed", comment: ""), message: "\(name): \(code)")
     }
     
     @MainActor

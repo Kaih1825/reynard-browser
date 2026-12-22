@@ -83,7 +83,7 @@ enum HiddenProfile {
         
         let ordinary = view.window
         isAuthenticating = true
-        context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "繼續") { success, _ in
+        context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: NSLocalizedString("Continue", comment: "")) { success, _ in
             DispatchQueue.main.async {
                 isAuthenticating = false
                 if success, scene.activationState != .background {

@@ -49,7 +49,7 @@ final class TabOverviewBottomToolbar: UIView {
         // The synced page is a third segment, present only while sync is in use.
         let syncedIndex = 2
         if SyncData.shared.isActive, tabModeControl.numberOfSegments == syncedIndex {
-            tabModeControl.insertSegment(withTitle: "同步", at: syncedIndex, animated: false)
+            tabModeControl.insertSegment(withTitle: NSLocalizedString("Synced", comment: ""), at: syncedIndex, animated: false)
         } else if !SyncData.shared.isActive, tabModeControl.numberOfSegments > syncedIndex {
             tabModeControl.removeSegment(at: syncedIndex, animated: false)
         }

@@ -17,7 +17,7 @@ final class AddWebAppActivity: UIActivity {
     
     override class var activityCategory: UIActivity.Category { .action }
     override var activityType: UIActivity.ActivityType? { Self.identifier }
-    override var activityTitle: String? { "加到主畫面（網頁 App）" }
+    override var activityTitle: String? { NSLocalizedString("Add to Home Screen (Web App)", comment: "") }
     override var activityImage: UIImage? { UIImage(systemName: "plus.app") }
     
     override func canPerform(withActivityItems activityItems: [Any]) -> Bool {

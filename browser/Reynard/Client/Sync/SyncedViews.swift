@@ -132,13 +132,13 @@ final class SyncedTabsView: UIView, UITableViewDataSource, UITableViewDelegate {
     }
 
     @objc func reload() {
-        emptyLabel.text = devices.isEmpty ? "正在讀取…" : nil
+        emptyLabel.text = devices.isEmpty ? NSLocalizedString("Loading…", comment: "") : nil
         SyncData.shared.content { [weak self] result in
             guard let self else {
                 return
             }
             self.devices = (try? result.get().devices) ?? []
-            self.emptyLabel.text = self.devices.isEmpty ? "最近 30 天沒有其他裝置的分頁" : nil
+            self.emptyLabel.text = self.devices.isEmpty ? NSLocalizedString("No tabs from other devices in the last 30 days", comment: "") : nil
             self.tableView.reloadData()
         }
     }

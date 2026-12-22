@@ -144,8 +144,8 @@ final class FirefoxSignInViewController: UIViewController, WKScriptMessageHandle
     }
 
     private func showError(_ error: Error) {
-        let alert = UIAlertController(title: "登入失敗", message: error.localizedDescription, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "好", style: .default))
+        let alert = UIAlertController(title: NSLocalizedString("Sign-In Failed", comment: ""), message: error.localizedDescription, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: ""), style: .default))
         present(alert, animated: true)
     }
 }

@@ -231,10 +231,10 @@ final class SyncData: @unchecked Sendable {
         content.devices = loadDevices(from: tabs)
         let reader = try places.openReader()
         let roots: [(Guid, String)] = [
-            (BookmarkRoots.ToolbarFolderGUID, "書籤工具列"),
-            (BookmarkRoots.MenuFolderGUID, "書籤選單"),
-            (BookmarkRoots.UnfiledFolderGUID, "其他書籤"),
-            (BookmarkRoots.MobileFolderGUID, "行動裝置書籤"),
+            (BookmarkRoots.ToolbarFolderGUID, NSLocalizedString("Bookmarks Toolbar", comment: "")),
+            (BookmarkRoots.MenuFolderGUID, NSLocalizedString("Bookmarks Menu", comment: "")),
+            (BookmarkRoots.UnfiledFolderGUID, NSLocalizedString("Other Bookmarks", comment: "")),
+            (BookmarkRoots.MobileFolderGUID, NSLocalizedString("Mobile Bookmarks", comment: "")),
         ]
         content.bookmarks = try roots.compactMap { guid, title in
             guard let folder = try reader.getBookmarksTree(rootGUID: guid, recursive: true) as? BookmarkFolderData else {

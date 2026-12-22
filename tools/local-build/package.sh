@@ -11,7 +11,12 @@ cp -R "$S/ipa/Payload/Reynard.app" "$W/Payload/"
 A="$W/Payload/Reynard.app"
 rm -f "$A/Frameworks/CellularJIT.dylib"
 cp "$BUILT/Reynard" "$A/Reynard"
-for l in en zh-Hans zh-Hant; do cp "$BUILT/$l.lproj/Localizable.strings" "$A/$l.lproj/"; done
+for d in "$BUILT"/*.lproj; do
+  l=$(basename "$d"); mkdir -p "$A/$l"
+  for f in Localizable InfoPlist; do
+    if [ -f "$d/$f.strings" ]; then cp "$d/$f.strings" "$A/$l/"; fi
+  done
+done
 cp "$BUILT"/Reynard*.shortcut "$A/"
 # Our GeckoView wrapper (the engine inside its Frameworks stays official). The
 # build must use NOSTUB=1 and Reynard-device.xcconfig, or it ships test stubs.

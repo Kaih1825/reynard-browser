@@ -119,13 +119,13 @@ private final class BitwardenConnection: AddonPortDelegate {
         case "status":
             reply(requestID, BitwardenKeyStore.status(userID: userID))
         case "unlock":
-            authenticate(reason: "解鎖 Bitwarden") { context in
+            authenticate(reason: NSLocalizedString("Unlock Bitwarden", comment: "")) { context in
                 let key = context.flatMap { BitwardenKeyStore.load(userID: userID, context: $0) }
                 NSLog("BitwardenBridge: unlock %@", key == nil ? "refused" : "returned a key")
                 self.reply(requestID, key)
             }
         case "authenticate":
-            authenticate(reason: "確認是你本人") { context in
+            authenticate(reason: NSLocalizedString("Confirm it’s you", comment: "")) { context in
                 self.reply(requestID, context == nil ? "false" : "true")
             }
         default:

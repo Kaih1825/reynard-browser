@@ -28,7 +28,7 @@ enum WebAppProfile {
             "PayloadIdentifier": identifier,
             "PayloadUUID": UUID().uuidString,
             "PayloadDisplayName": "Reynard：\(app.name)",
-            "PayloadDescription": "只在主畫面加一個用 Reynard 開啟「\(app.name)」的圖示。",
+            "PayloadDescription": String(format: NSLocalizedString("Only adds a Home Screen icon that opens “%@” in Reynard.", comment: ""), app.name),
             "PayloadContent": [clip],
         ]
         let data = try PropertyListSerialization.data(fromPropertyList: profile, format: .xml, options: 0)

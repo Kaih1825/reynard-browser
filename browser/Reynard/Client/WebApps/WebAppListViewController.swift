@@ -8,7 +8,7 @@ import UIKit
 final class WebAppListViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "網頁 App"
+        title = NSLocalizedString("Web Apps", comment: "")
     }
     
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
@@ -25,7 +25,7 @@ final class WebAppListViewController: UITableViewController {
     }
     
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        return "在分享選單選「加到主畫面（網頁 App）」新增。左滑可刪除；主畫面圖示要另外到「設定」移除描述檔。"
+        return NSLocalizedString("Add one from the share menu with “Add to Home Screen (Web App)”. Swipe left to delete; remove the Home Screen icon by deleting its profile in Settings.", comment: "")
     }
     
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {

@@ -256,7 +256,7 @@ final class BookmarksViewController: UIViewController, UITableViewDataSource, UI
     
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         guard sections.indices.contains(section) else {
-            return LibrarySharedUtils.makeGroupedSectionHeader(title: "Firefox 同步")
+            return LibrarySharedUtils.makeGroupedSectionHeader(title: NSLocalizedString("Firefox Sync", comment: ""))
         }
         
         return LibrarySharedUtils.makeGroupedSectionHeader(title: sections[section].title)

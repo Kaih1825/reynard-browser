@@ -20,18 +20,14 @@ final class FirefoxSyncViewController: UITableViewController {
 
         var title: String {
             switch self {
-            case .signIn: return "登入 Firefox 帳號"
-            case .sync: return "立即同步"
-            case .signOut: return "登出"
+            case .signIn: return NSLocalizedString("Sign In to Firefox Account", comment: "")
+            case .sync: return NSLocalizedString("Sync Now", comment: "")
+            case .signOut: return NSLocalizedString("Sign Out", comment: "")
             }
         }
     }
 
-    private static let notice = """
-    同步的書籤在「書籤」裡，紀錄併在「瀏覽紀錄」裡，其他裝置的分頁在分頁總覽的「同步」。
-
-    免責說明：登入後，Reynard 會自動把這支手機的書籤、瀏覽紀錄和開著的分頁上傳到你的 Firefox 帳號。在手機刪除書籤不會刪掉帳號裡的那一份。這是非 Mozilla 官方的實驗功能，請自行承擔使用風險。
-    """
+    private static let notice = NSLocalizedString("Synced bookmarks appear in Bookmarks, history is merged into History, and tabs from other devices are under “Synced” in the tab overview.\n\nDisclaimer: after signing in, Reynard uploads this phone’s bookmarks, history and open tabs to your Firefox account. Deleting a bookmark here does not delete the copy in the account. This is an unofficial experimental feature; use it at your own risk.", comment: "")
 
     private var email: String?
     private var status = FirefoxSyncViewController.notice
@@ -47,7 +43,7 @@ final class FirefoxSyncViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Firefox 同步"
+        title = NSLocalizedString("Firefox Sync", comment: "")
         reload()
     }
 
@@ -77,26 +73,26 @@ final class FirefoxSyncViewController: UITableViewController {
         switch action {
         case .signIn:
             let signIn = FirefoxSignInViewController { [weak self] in
-                self?.status = "已登入。按「立即同步」。"
+                self?.status = NSLocalizedString("Signed in. Tap “Sync Now”.", comment: "")
                 self?.reload()
             }
             navigationController?.pushViewController(signIn, animated: true)
         case .sync:
-            start("同步中…")
+            start(NSLocalizedString("Syncing…", comment: ""))
             SyncData.shared.sync(localTabs: Self.openTabs()) { [weak self] result in
                 switch result {
                 case .success(let summary):
-                    self?.finish("同步完成：\(summary)")
+                    self?.finish(String(format: NSLocalizedString("Sync finished: %@", comment: ""), summary))
                 case .failure(let error):
-                    self?.finish("同步失敗：\(error.localizedDescription)")
+                    self?.finish(String(format: NSLocalizedString("Sync failed: %@", comment: ""), error.localizedDescription))
                 }
             }
         case .signOut:
-            start("登出中…")
+            start(NSLocalizedString("Signing out…", comment: ""))
             SyncAccount.shared.signOut { [weak self] _ in
                 SyncData.shared.erase()
                 self?.email = nil
-                self?.finish("已登出，同步資料已清除。Reynard 原本的書籤和紀錄沒有變動。")
+                self?.finish(NSLocalizedString("Signed out and synced data removed. Reynard’s own bookmarks and history are unchanged.", comment: ""))
             }
         }
     }

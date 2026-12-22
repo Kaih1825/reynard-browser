@@ -18,7 +18,7 @@ final class HiddenProfilePreferencesViewController: UITableViewController {
     
     init() {
         super.init(style: .insetGrouped)
-        title = "隱藏 Profile"
+        title = NSLocalizedString("Hidden Profile", comment: "")
     }
     
     required init?(coder: NSCoder) {
@@ -38,7 +38,7 @@ final class HiddenProfilePreferencesViewController: UITableViewController {
         case .enabled:
             return nil
         case .hidesMedia:
-            return "不把隱藏 Profile 播放的內容顯示在控制中心和鎖定畫面。"
+            return NSLocalizedString("Keeps what the hidden profile plays out of Control Center and the Lock Screen.", comment: "")
         case .rebuild:
             return nil
         }
@@ -48,11 +48,11 @@ final class HiddenProfilePreferencesViewController: UITableViewController {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         switch sections[indexPath.section][indexPath.row] {
         case .enabled:
-            configure(cell, title: "啟用", isOn: HiddenProfile.isEnabled, action: #selector(enabledChanged(_:)))
+            configure(cell, title: NSLocalizedString("Enable", comment: ""), isOn: HiddenProfile.isEnabled, action: #selector(enabledChanged(_:)))
         case .hidesMedia:
-            configure(cell, title: "隱藏媒體資訊", isOn: HiddenProfile.hidesMedia, action: #selector(hidesMediaChanged(_:)))
+            configure(cell, title: NSLocalizedString("Hide Media Info", comment: ""), isOn: HiddenProfile.hidesMedia, action: #selector(hidesMediaChanged(_:)))
         case .rebuild:
-            cell.textLabel?.text = "重建隱藏 Profile…"
+            cell.textLabel?.text = NSLocalizedString("Rebuild Hidden Profile…", comment: "")
             cell.textLabel?.textColor = HiddenProfile.isActive ? .secondaryLabel : .systemRed
         }
         return cell
@@ -65,12 +65,12 @@ final class HiddenProfilePreferencesViewController: UITableViewController {
         }
         
         let alert = UIAlertController(
-            title: "重建隱藏 Profile？",
-            message: "它的分頁、紀錄、書籤、下載的檔案、網站登入和快取會永久刪除，無法復原。一般資料和附加元件不受影響。",
+            title: NSLocalizedString("Rebuild hidden profile?", comment: ""),
+            message: NSLocalizedString("Its tabs, history, bookmarks, downloaded files, website sign-ins and cache are permanently deleted. This cannot be undone. Your regular data and add-ons are not affected.", comment: ""),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "刪除並重建", style: .destructive) { _ in
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: ""), style: .cancel))
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Delete and Rebuild", comment: ""), style: .destructive) { _ in
             HiddenProfile.rebuild()
         })
         present(alert, animated: true)
@@ -88,8 +88,8 @@ final class HiddenProfilePreferencesViewController: UITableViewController {
     @objc private func enabledChanged(_ toggle: UISwitch) {
         if toggle.isOn, !HiddenProfile.canUseFaceID {
             toggle.setOn(false, animated: true)
-            let alert = UIAlertController(title: "需要 Face ID", message: "請先在 iPhone 設定中啟用 Face ID。", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "好", style: .default))
+            let alert = UIAlertController(title: NSLocalizedString("Face ID Required", comment: ""), message: NSLocalizedString("Turn on Face ID in iPhone Settings first.", comment: ""), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: ""), style: .default))
             present(alert, animated: true)
             return
         }
@@ -102,11 +102,11 @@ final class HiddenProfilePreferencesViewController: UITableViewController {
         
         // Said once, here: left on the page it would tell anyone how to get in.
         let alert = UIAlertController(
-            title: "已啟用",
-            message: "在私密瀏覽畫面的狐狸上連點 10 下，通過 Face ID 後進入。\n\n在裡面連點分頁按鈕 3 下，或離開 App，就回到一般畫面。\n\n分頁、紀錄、書籤和網站登入分開；附加元件共用。",
+            title: NSLocalizedString("Enabled", comment: ""),
+            message: NSLocalizedString("Tap the fox on the Private Browsing screen 10 times and pass Face ID to enter.\n\nInside, tap the tabs button 3 times, or leave the app, to return.\n\nTabs, history, bookmarks and website sign-ins are separate; add-ons are shared.", comment: ""),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: "知道了", style: .default))
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Got It", comment: ""), style: .default))
         present(alert, animated: true)
     }
     

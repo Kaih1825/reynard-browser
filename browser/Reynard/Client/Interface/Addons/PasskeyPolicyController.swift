@@ -14,11 +14,11 @@ enum PasskeyMode: String, CaseIterable {
     var title: String {
         switch self {
         case .automatic:
-            return "自動（依密碼管理擴充功能）"
+            return NSLocalizedString("Automatic (follows password manager extensions)", comment: "")
         case .enabled:
-            return "一律支援"
+            return NSLocalizedString("Always supported", comment: "")
         case .disabled:
-            return "一律不支援"
+            return NSLocalizedString("Never supported", comment: "")
         }
     }
 }

@@ -8,7 +8,7 @@ import UIKit
 final class PasskeyPreferencesViewController: SettingsTableViewController {
     init() {
         super.init(style: .insetGrouped)
-        title = "Passkey"
+        title = NSLocalizedString("Passkey", comment: "")
     }
     
     required init?(coder: NSCoder) {
@@ -24,7 +24,7 @@ final class PasskeyPreferencesViewController: SettingsTableViewController {
     }
     
     override func sectionText(for section: Int) -> SettingsSectionText {
-        return SettingsSectionText(footerTitle: "告訴網站這支手機能不能用 passkey。自動模式只在啟用已知的密碼管理擴充功能時回答支援；清單外的擴充功能請選「一律支援」。更改後請重新整理網頁。")
+        return SettingsSectionText(footerTitle: NSLocalizedString("Tells websites whether this phone can use passkeys. Automatic says yes only while a known password manager extension is enabled; for other extensions choose “Always supported”. Reload the page after changing this.", comment: ""))
     }
     
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {

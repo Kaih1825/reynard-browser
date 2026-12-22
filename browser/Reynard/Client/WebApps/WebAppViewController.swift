@@ -32,13 +32,13 @@ final class WebAppViewController: UIViewController, NavigationDelegate, ContentD
         view.backgroundColor = .systemBackground
         
         backButton.setImage(UIImage(systemName: "chevron.backward"), for: .normal)
-        backButton.accessibilityLabel = "返回上一頁"
+        backButton.accessibilityLabel = NSLocalizedString("Back", comment: "")
         backButton.isEnabled = false
         backButton.addTarget(self, action: #selector(goBack), for: .touchUpInside)
         
         let closeButton = UIButton(type: .system)
         closeButton.setImage(UIImage(systemName: "xmark"), for: .normal)
-        closeButton.accessibilityLabel = "回到瀏覽器"
+        closeButton.accessibilityLabel = NSLocalizedString("Return to Browser", comment: "")
         closeButton.addTarget(self, action: #selector(close), for: .touchUpInside)
         
         titleLabel.font = .preferredFont(forTextStyle: .footnote)
