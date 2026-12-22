@@ -1,0 +1,66 @@
+diff --git a/toolkit/components/extensions/Extension.sys.mjs b/toolkit/components/extensions/Extension.sys.mjs
+index 7dae54d22c..88fbd603c5 100644
+--- a/toolkit/components/extensions/Extension.sys.mjs
++++ b/toolkit/components/extensions/Extension.sys.mjs
+@@ -294,7 +294,11 @@ function isMozillaExtension(extension) {
+  *          "permission" to indicate this is a regular permission.
+  *          "invalid" to indicate that the given permission cannot be used.
+  */
+-function classifyPermission(perm, restrictSchemes, isPrivileged) {
++// Reynard: the app stands in for Bitwarden's desktop app (biometric unlock), so
++// this one extension, and no other unprivileged one, may use native messaging.
++const REYNARD_NATIVE_MESSAGING_ID = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
++
++function classifyPermission(perm, restrictSchemes, isPrivileged, extensionId) {
+   let match = /^(\w+)(?:\.(\w+)(?:\.\w+)*)?$/.exec(perm);
+   if (!match) {
+     try {
+@@ -308,7 +312,11 @@ function classifyPermission(perm, restrictSchemes, isPrivileged) {
+     }
+   } else if (match[1] == "experiments" && match[2]) {
+     return { api: match[2] };
+-  } else if (!isPrivileged && PRIVILEGED_PERMS.has(match[1])) {
++  } else if (
++    !isPrivileged &&
++    PRIVILEGED_PERMS.has(match[1]) &&
++    !(perm === "nativeMessaging" && extensionId === REYNARD_NATIVE_MESSAGING_ID)
++  ) {
+     return { invalid: perm, privileged: true };
+   } else if (perm.startsWith("declarativeNetRequest") && !lazy.dnrEnabled) {
+     return { invalid: perm };
+@@ -1197,7 +1205,7 @@ export class ExtensionData {
+     let isMV2 = this.manifestVersion === 2;
+ 
+     for (let perm of permissionsArray.concat(hostPermissions)) {
+-      let type = classifyPermission(perm, restrictSchemes, isPrivileged);
++      let type = classifyPermission(perm, restrictSchemes, isPrivileged, this.id);
+       if (type.origin) {
+         origins.add(perm);
+       } else if (type.permission) {
+@@ -2042,7 +2050,7 @@ export class ExtensionData {
+           }
+         }
+ 
+-        let type = classifyPermission(perm, restrictSchemes, isPrivileged);
++        let type = classifyPermission(perm, restrictSchemes, isPrivileged, this.id);
+         if (type.origin) {
+           perm = type.origin;
+           if (!result.originControls) {
+diff --git a/toolkit/components/extensions/ExtensionParent.sys.mjs b/toolkit/components/extensions/ExtensionParent.sys.mjs
+index bf7eccbfa7..6d35f663e3 100644
+--- a/toolkit/components/extensions/ExtensionParent.sys.mjs
++++ b/toolkit/components/extensions/ExtensionParent.sys.mjs
+@@ -263,7 +263,12 @@ const ProxyMessenger = {
+ 
+   openNative(nativeApp, sender) {
+     let context = ParentAPIManager.getContext(sender.childId, sender.actor);
+-    if (context.extension.hasPermission("geckoViewAddons")) {
++    // Reynard: Bitwarden's native messages go to the app (see Extension.sys.mjs).
++    if (
++      context.extension.hasPermission("geckoViewAddons") ||
++      (context.extension.id === "{446900e4-71c2-419f-a6a7-df9c091e268b}" &&
++        context.extension.hasPermission("nativeMessaging"))
++    ) {
+       return new lazy.GeckoViewConnection(
+         this.getSender(context.extension, sender),
+         sender.actor.browsingContext.top.embedderElement,

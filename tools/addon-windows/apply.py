@@ -7,6 +7,7 @@ import json
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
 
 here = pathlib.Path(__file__).resolve().parent
@@ -102,6 +103,16 @@ pref("javascript.options.ion", false);
 pref("javascript.options.baselinejit", false);
 pref("javascript.options.blinterp", false);
 """)
+
+# Let the official Bitwarden extension, and no other, reach the app over native
+# messaging (Face ID unlock). Same change as patches/toolkit for a built engine.
+modules_dir = root / "modules"
+if "REYNARD_NATIVE_MESSAGING_ID" not in (modules_dir / "Extension.sys.mjs").read_text():
+    subprocess.run(
+        ["patch", "-p4", "--no-backup-if-mismatch", "-i", str(here / "bitwarden-native-messaging.diff")],
+        cwd=modules_dir,
+        check=True,
+    )
 
 # Makes Gecko drop its startup cache, which would otherwise keep the old files.
 (root / ".purgecaches").touch()

@@ -156,3 +156,5 @@ You can also help translate Reynard into more languages, or support the time I s
 ## License
 
 This project is licensed under the [GNU General Public License v3.0](https://github.com/minh-ton/reynard-browser/blob/main/LICENSE), except for the `patches` directory containing the modifications to the Firefox Gecko engine and therefore is licensed under the [Mozilla Public License 2.0](https://github.com/minh-ton/reynard-browser/blob/main/LICENSE.firefox).
+
+Face ID unlock for Bitwarden links [bitwarden-crypto and bitwarden-ipc](https://github.com/bitwarden/sdk-internal) (commit `06eae67`), © Bitwarden Inc., offered under GPL-3.0 or the Bitwarden SDK License; Reynard uses them under GPL-3.0. Reynard is not affiliated with or endorsed by Bitwarden.

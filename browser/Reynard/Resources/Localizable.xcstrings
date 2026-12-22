@@ -40470,6 +40470,16 @@
         }
       }
     },
+    "Uses Bitwarden’s open-source components under GPL-3.0. Not affiliated with Bitwarden." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Bitwarden 的開源元件（GPL-3.0）。與 Bitwarden 公司無關。"
+          }
+        }
+      }
+    },
     "Unlock with Face ID" : {
       "localizations" : {
         "zh-Hant" : {

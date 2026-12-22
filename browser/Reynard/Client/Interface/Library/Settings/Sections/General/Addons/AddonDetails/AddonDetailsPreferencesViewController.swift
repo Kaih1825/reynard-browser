@@ -17,7 +17,7 @@ final class AddonDetailsPreferencesViewController: SettingsTableViewController {
         
         var text: SettingsSectionText {
             if self == .biometrics {
-                return SettingsSectionText(footerTitle: NSLocalizedString("Sign in once so that Face ID can unlock Bitwarden. Then turn on biometric unlock in Bitwarden’s own settings.", comment: ""))
+                return SettingsSectionText(footerTitle: NSLocalizedString("Sign in once so that Face ID can unlock Bitwarden. Then turn on biometric unlock in Bitwarden’s own settings.", comment: "") + "\n\n" + NSLocalizedString("Uses Bitwarden’s open-source components under GPL-3.0. Not affiliated with Bitwarden.", comment: ""))
             }
             return SettingsSectionText()
         }
