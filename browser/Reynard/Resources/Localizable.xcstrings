@@ -40459,6 +40459,146 @@
           }
         }
       }
+    },
+    "Sign in once so that Face ID can unlock Bitwarden. Then turn on biometric unlock in Bitwarden’s own settings." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入一次後就能用 Face ID 解鎖 Bitwarden。之後請到 Bitwarden 自己的設定裡開啟生物辨識解鎖。"
+          }
+        }
+      }
+    },
+    "Unlock with Face ID" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 Face ID 解鎖"
+          }
+        }
+      }
+    },
+    "Sign in to Bitwarden" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入 Bitwarden"
+          }
+        }
+      }
+    },
+    "Your master password is used once on this device and is not saved." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主密碼只在這台裝置上用這一次，不會保存。"
+          }
+        }
+      }
+    },
+    "Server address" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器網址"
+          }
+        }
+      }
+    },
+    "Email" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "電子郵件"
+          }
+        }
+      }
+    },
+    "Master password" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主密碼"
+          }
+        }
+      }
+    },
+    "Two-step login code" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兩步驟登入驗證碼"
+          }
+        }
+      }
+    },
+    "Couldn’t Set Up Face ID" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法設定 Face ID"
+          }
+        }
+      }
+    },
+    "The server address must start with https://." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器網址必須以 https:// 開頭。"
+          }
+        }
+      }
+    },
+    "The email or master password is wrong." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "電子郵件或主密碼錯誤。"
+          }
+        }
+      }
+    },
+    "Your account uses a two-step login method that isn’t supported here." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的帳號使用的兩步驟登入方式這裡還不支援。"
+          }
+        }
+      }
+    },
+    "The server didn’t answer as expected." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器的回應不符合預期。"
+          }
+        }
+      }
+    },
+    "Signing In…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入中…"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

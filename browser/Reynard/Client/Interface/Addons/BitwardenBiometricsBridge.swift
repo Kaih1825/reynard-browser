@@ -17,7 +17,7 @@ final class BitwardenBiometricsBridge {
     static let shared = BitwardenBiometricsBridge()
     
     // Only the official extension is ever answered.
-    private static let extensionID = "{446900e4-71c2-419f-a6a7-df9c091e268b}"
+    static let extensionID = "{446900e4-71c2-419f-a6a7-df9c091e268b}"
     private static let nativeApp = "com.8bit.bitwarden"
     
     private var connections: [Int64: BitwardenConnection] = [:]
@@ -174,6 +174,27 @@ enum BitwardenKeyStore {
             return nil
         }
         return String(data: data, encoding: .utf8)
+    }
+    
+    // Whether any account has a key here. Never prompts.
+    static var hasKey: Bool {
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        let item: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecUseAuthenticationContext as String: context,
+        ]
+        let result = SecItemCopyMatching(item as CFDictionary, nil)
+        return result == errSecSuccess || result == errSecInteractionNotAllowed
+    }
+    
+    static func removeAll() {
+        let item: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+        ]
+        SecItemDelete(item as CFDictionary)
     }
     
     @discardableResult

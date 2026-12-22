@@ -12,9 +12,13 @@ final class AddonDetailsPreferencesViewController: SettingsTableViewController {
     private enum Section {
         case status
         case actions
+        case biometrics
         case destinations
         
         var text: SettingsSectionText {
+            if self == .biometrics {
+                return SettingsSectionText(footerTitle: NSLocalizedString("Sign in once so that Face ID can unlock Bitwarden. Then turn on biometric unlock in Bitwarden’s own settings.", comment: ""))
+            }
             return SettingsSectionText()
         }
     }
@@ -40,6 +44,7 @@ final class AddonDetailsPreferencesViewController: SettingsTableViewController {
     private let addonID: String
     private let enableSwitch = UISwitch()
     private let privateBrowsingSwitch = UISwitch()
+    private let biometricsSwitch = UISwitch()
     private var addon: Addon?
     private var isUpdatingAddon = false
     
@@ -49,6 +54,9 @@ final class AddonDetailsPreferencesViewController: SettingsTableViewController {
             sections.append(.status)
         }
         sections.append(.actions)
+        if addonID == BitwardenBiometricsBridge.extensionID, addon?.metaData.enabled == true {
+            sections.append(.biometrics)
+        }
         if !displayedNavigationRows.isEmpty {
             sections.append(.destinations)
         }
@@ -172,6 +180,8 @@ final class AddonDetailsPreferencesViewController: SettingsTableViewController {
             return StatusRow.allCases.count
         case .actions:
             return displayedActionRows.count
+        case .biometrics:
+            return 1
         case .destinations:
             return displayedNavigationRows.count
         }
@@ -193,6 +203,8 @@ final class AddonDetailsPreferencesViewController: SettingsTableViewController {
             }
         case .actions:
             return addonActionCell(for: indexPath)
+        case .biometrics:
+            return biometricsCell()
         case .destinations:
             return addonNavigationCell(for: indexPath)
         }
@@ -210,7 +222,7 @@ final class AddonDetailsPreferencesViewController: SettingsTableViewController {
         }
         
         switch displayedSections[indexPath.section] {
-        case .status:
+        case .status, .biometrics:
             return
         case .actions:
             guard displayedActionRows.indices.contains(indexPath.row) else {
@@ -325,9 +337,30 @@ final class AddonDetailsPreferencesViewController: SettingsTableViewController {
         }
     }
     
+    @objc private func biometricsSwitchChanged(_ sender: UISwitch) {
+        guard sender.isOn else {
+            BitwardenKeyStore.removeAll()
+            return
+        }
+        BitwardenLoginPrompt.present(from: self) { [weak self] in
+            self?.biometricsSwitch.setOn(BitwardenKeyStore.hasKey, animated: true)
+        }
+    }
+    
+    private func biometricsCell() -> UITableViewCell {
+        let cell = SettingsTableViewCell(style: .default, reuseIdentifier: nil)
+        cell.textLabel?.text = NSLocalizedString("Unlock with Face ID", comment: "")
+        cell.textLabel?.numberOfLines = 0
+        cell.selectionStyle = .none
+        biometricsSwitch.isOn = BitwardenKeyStore.hasKey
+        cell.accessoryView = biometricsSwitch
+        return cell
+    }
+    
     // MARK: - View Setup
     
     private func configureSwitches() {
+        biometricsSwitch.addTarget(self, action: #selector(biometricsSwitchChanged(_:)), for: .valueChanged)
         enableSwitch.isEnabled = false
         enableSwitch.addTarget(self, action: #selector(enableSwitchChanged(_:)), for: .valueChanged)
         privateBrowsingSwitch.isEnabled = false
