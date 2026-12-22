@@ -12,9 +12,13 @@ extension BrowserViewController {
         
         let alert = UIAlertController(
             title: "已加入網頁 App",
-            message: "要在主畫面放圖示，有兩種方法：\n1. 產生描述檔 → 儲存到「檔案」→ 點它 → 到「設定」安裝。\n2. 拷貝連結，在「捷徑」App 建一個「打開 URL」捷徑，再加到主畫面。",
+            message: "建議用捷徑，點主畫面圖示會直接開 Reynard：\n按「加入捷徑」→ 在捷徑 App 貼上連結（已幫你拷貝）→ 在捷徑的分享選單選「加入主畫面」。\n\n描述檔的圖示在部分 iOS 版本會先經過 Safari。\n\n免責說明：這是實驗功能，捷徑與描述檔都要由你自己確認加入。",
             preferredStyle: .alert
         )
+        alert.addAction(UIAlertAction(title: "加入捷徑", style: .default) { [weak self] _ in
+            UIPasteboard.general.string = app.launchURL.absoluteString
+            self?.shareWebAppShortcut()
+        })
         alert.addAction(UIAlertAction(title: "產生描述檔", style: .default) { [weak self] _ in
             self?.shareWebAppProfile(app)
         })
@@ -41,6 +45,16 @@ extension BrowserViewController {
             top = presented
         }
         top.present(WebAppViewController(app: app), animated: true)
+    }
+    
+    // iOS does not let an app create shortcuts, so hand the bundled one to the
+    // Shortcuts app; it asks for the copied link while being added.
+    private func shareWebAppShortcut() {
+        guard let file = Bundle.main.url(forResource: "ReynardWebApp", withExtension: "shortcut") else {
+            return
+        }
+        let sourceView = browserChrome.sharePopoverSourceView()
+        presentShareSheet(items: [file], sourceView: sourceView, sourceRect: sourceView.bounds)
     }
     
     private func shareWebAppProfile(_ app: WebApp) {
