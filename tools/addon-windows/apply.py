@@ -5,6 +5,7 @@
 Usage: apply.py <path to GeckoView.framework>
 """
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -97,7 +98,8 @@ prefs = root / "defaults/pref/mobile.js"
 if not prefs.exists():
     prefs = next(root.rglob("defaults/pref/mobile.js"))
 text = prefs.read_text()
-if "Reynard: interpreter only" not in text:
+# REYNARD_JS_JIT=1 keeps the JavaScript JIT, to try an engine with the crash fix.
+if os.environ.get("REYNARD_JS_JIT") != "1" and "Reynard: interpreter only" not in text:
     prefs.write_text(text + """
 // Reynard: interpreter only.
 pref("javascript.options.ion", false);
