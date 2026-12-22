@@ -12,6 +12,10 @@ import GeckoView
 import LocalAuthentication
 import Security
 
+extension Notification.Name {
+    static let addonBackgroundDidReload = Notification.Name("AddonBackgroundDidReload")
+}
+
 @MainActor
 final class BitwardenBiometricsBridge {
     static let shared = BitwardenBiometricsBridge()
@@ -21,6 +25,7 @@ final class BitwardenBiometricsBridge {
     private static let nativeApp = "com.8bit.bitwarden"
     
     private var connections: [Int64: BitwardenConnection] = [:]
+    private var hasConnected = false
     
     func accept(_ port: AddonPort) {
         guard port.sender.extensionID == Self.extensionID,
@@ -37,6 +42,13 @@ final class BitwardenBiometricsBridge {
         connections[port.id] = connection
         NSLog("BitwardenBridge: extension connected")
         port.postMessage(["command": "connected"])
+        
+        // A second connection means the background page reloaded, as it does after
+        // locking. Pages still open have lost it; desktop Firefox closes them.
+        if hasConnected, let host = port.sender.url.flatMap({ URL(string: $0) })?.host {
+            NotificationCenter.default.post(name: .addonBackgroundDidReload, object: host)
+        }
+        hasConnected = true
     }
 }
 

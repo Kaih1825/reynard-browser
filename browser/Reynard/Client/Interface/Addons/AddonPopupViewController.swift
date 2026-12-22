@@ -99,6 +99,14 @@ final class AddonPopupViewController: UIViewController, ContentDelegate, Navigat
         super.viewDidLoad()
         configureView()
         loadPopup()
+        NotificationCenter.default.addObserver(self, selector: #selector(addonBackgroundDidReload), name: .addonBackgroundDidReload, object: nil)
+    }
+    
+    @objc private func addonBackgroundDidReload(_ notification: Notification) {
+        guard let host = notification.object as? String, URL(string: url)?.host == host else {
+            return
+        }
+        dismiss(animated: true)
     }
     
     override func viewWillAppear(_ animated: Bool) {
