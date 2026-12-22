@@ -195,5 +195,92 @@ if "Reynard: misplaced sentences" not in text:
 """ + anchor_js)
     merger.write_text(text, encoding="utf-8")
 
+# Where the model puts a link's tags in Chinese, Japanese or Korean is unreliable:
+# links vanish or cover the wrong words. Translate each link's text on its own,
+# find that in the finished sentence, and put the link there.
+text = merger.read_text(encoding="utf-8")
+if "Reynard: relink" not in text:
+    call = "            updateElement(translationsDocument, targetElement);\n"
+    method = "  #pauseMutationObserverAndThen(callback) {\n"
+    assert text.count(call) == 1 and text.count(method) == 1
+    text = text.replace(call, r"""            // Reynard: relink. Note the links before the merge changes them.
+            const root = targetElement.ownerDocument.documentElement;
+            const whole = targetElement.textContent;
+            const links = /^(zh|ja|ko)\b/.test(root.lang)
+              ? [...targetElement.querySelectorAll("a[href]")]
+                  .filter(
+                    a =>
+                      !a.closest("sup") &&
+                      !a.querySelector("img, svg, sup") &&
+                      /\p{L}/u.test(a.textContent)
+                  )
+                  .map(a => ({
+                    a,
+                    source: a.textContent.trim(),
+                    at: whole.indexOf(a.textContent.trim()) / whole.length,
+                    bold: !!a.closest("b, strong"),
+                  }))
+              : [];
+""" + call + """            if (links.length) {
+              this.#relinkTranslation(targetElement, links);
+            }
+""")
+    text = text.replace(method, r"""  async #relinkTranslation(element, links) {
+    const translated = await Promise.all(
+      links.map(async link => {
+        const result = await this.#tryTranslate(
+          link.a,
+          link.source,
+          false /* isHTML */,
+          this.#lastTranslationId++,
+          TranslationScheduler.P1
+        );
+        const text = (result ?? "").replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, "");
+        return { ...link, text };
+      })
+    );
+    if (!element.isConnected) {
+      return;
+    }
+    this.#pauseMutationObserverAndThen(() => {
+      const present = translated
+        .filter(link => link.text && element.textContent.includes(link.text))
+        .sort((x, y) => y.text.length - x.text.length);
+      for (const { a } of present) {
+        if (element.contains(a)) {
+          a.replaceWith(...a.childNodes);
+        }
+      }
+      element.normalize();
+      for (const { a, text, at, bold } of present) {
+        // Of several matches, take the one closest to where the link was.
+        const walker = element.ownerDocument.createTreeWalker(element, 4);
+        const total = element.textContent.length;
+        let best = null;
+        for (let node, before = 0; (node = walker.nextNode()); before += node.length) {
+          // The page's own name is in bold and is not where a link belongs.
+          if (node.parentElement.closest(bold ? "a, sup" : "a, sup, b, strong")) {
+            continue;
+          }
+          for (let i = node.data.indexOf(text); i >= 0; i = node.data.indexOf(text, i + 1)) {
+            const distance = Math.abs((before + i) / total - at);
+            if (!best || distance < best.distance) {
+              best = { node, i, distance };
+            }
+          }
+        }
+        if (best) {
+          const match = best.node.splitText(best.i);
+          match.splitText(text.length);
+          a.textContent = text;
+          match.replaceWith(a);
+        }
+      }
+    });
+  }
+
+""" + method)
+    merger.write_text(text, encoding="utf-8")
+
 # Makes Gecko drop its startup cache, which would otherwise keep the old files.
 (root / ".purgecaches").touch()
