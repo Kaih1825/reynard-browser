@@ -5,6 +5,7 @@
 //  Settings screen for the experimental Firefox Sync support.
 //
 
+import LocalAuthentication
 import UIKit
 
 final class FirefoxSyncViewController: UITableViewController {
@@ -13,6 +14,8 @@ final class FirefoxSyncViewController: UITableViewController {
 
     private enum Section {
         case account([Action])
+        case items
+        case passwords
     }
 
     private enum Action {
@@ -48,7 +51,26 @@ final class FirefoxSyncViewController: UITableViewController {
     }
 
     private var sections: [Section] {
-        [.account(email == nil ? [.signIn] : [.sync, .signOut])]
+        let account = Section.account(email == nil ? [.signIn] : [.sync, .signOut])
+        return [account, .items] + (email != nil && SyncItem.passwords.isEnabled ? [.passwords] : [])
+    }
+
+    @objc private func itemSwitched(_ control: UISwitch) {
+        SyncItem.allCases[control.tag].isEnabled = control.isOn
+        tableView.reloadData()
+    }
+
+    private func showPasswords() {
+        let context = LAContext()
+        let reason = NSLocalizedString("Unlock your synced passwords", comment: "")
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { [weak self] success, _ in
+            guard success else {
+                return
+            }
+            DispatchQueue.main.async {
+                self?.navigationController?.pushViewController(SyncedPasswordsViewController(), animated: true)
+            }
+        }
     }
 
     private func reload() {
@@ -118,15 +140,25 @@ final class FirefoxSyncViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch sections[section] {
         case .account(let actions): return actions.count
+        case .items: return SyncItem.allCases.count
+        case .passwords: return 1
         }
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        email
+        switch sections[section] {
+        case .account: return email
+        case .items: return NSLocalizedString("Items to Sync", comment: "")
+        case .passwords: return nil
+        }
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        status
+        switch sections[section] {
+        case .account: return status
+        case .items: return NSLocalizedString("Turning an item off keeps what was already synced. Passwords are downloaded for viewing and copying; they are not filled into pages automatically.", comment: "")
+        case .passwords: return nil
+        }
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -135,6 +167,19 @@ final class FirefoxSyncViewController: UITableViewController {
         case .account(let actions):
             cell.textLabel?.text = actions[indexPath.row].title
             cell.textLabel?.textColor = isBusy ? .secondaryLabel : view.tintColor
+        case .items:
+            let item = SyncItem.allCases[indexPath.row]
+            cell.textLabel?.text = item.title
+            cell.selectionStyle = .none
+            let control = UISwitch()
+            control.isOn = item.isEnabled
+            control.isEnabled = !isBusy
+            control.tag = indexPath.row
+            control.addTarget(self, action: #selector(itemSwitched(_:)), for: .valueChanged)
+            cell.accessoryView = control
+        case .passwords:
+            cell.textLabel?.text = NSLocalizedString("Synced Passwords", comment: "")
+            cell.accessoryType = .disclosureIndicator
         }
         return cell
     }
@@ -144,6 +189,10 @@ final class FirefoxSyncViewController: UITableViewController {
         switch sections[indexPath.section] {
         case .account(let actions):
             perform(actions[indexPath.row])
+        case .items:
+            break
+        case .passwords:
+            showPasswords()
         }
     }
 }

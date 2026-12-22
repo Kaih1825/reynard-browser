@@ -74,9 +74,6 @@ final class TranslationViewController: UITableViewController {
         if session != nil {
             navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
         }
-        if session != nil, #available(iOS 15.0, *) {
-            navigationController?.sheetPresentationController?.detents = [.medium()]
-        }
         status = NSLocalizedString("Loading languages…", comment: "")
         Task { @MainActor in
             do {
@@ -94,6 +91,39 @@ final class TranslationViewController: UITableViewController {
                 status = String(format: NSLocalizedString("Couldn’t load languages: %@", comment: ""), error.localizedDescription)
             }
             tableView.reloadData()
+        }
+    }
+    
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        fitSheet()
+    }
+    
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if #available(iOS 16.0, *) {
+            navigationController?.sheetPresentationController?.invalidateDetents()
+        }
+    }
+    
+    /// The page sheet is only as tall as its few rows.
+    private func fitSheet() {
+        guard session != nil, #available(iOS 15.0, *),
+              let sheet = navigationController?.sheetPresentationController else {
+            return
+        }
+        guard #available(iOS 16.0, *) else {
+            sheet.detents = [.medium()]
+            return
+        }
+        sheet.animateChanges {
+            sheet.detents = [.custom { [weak self] _ in
+                guard let self else {
+                    return nil
+                }
+                let bar = navigationController?.navigationBar.frame.maxY ?? 0
+                return bar + tableView.contentSize.height
+            }]
         }
     }
     
@@ -120,6 +150,11 @@ final class TranslationViewController: UITableViewController {
             then(code)
             self?.status = nil
             self?.tableView.reloadData()
+        }
+        if session != nil, #available(iOS 15.0, *), let sheet = navigationController?.sheetPresentationController {
+            sheet.animateChanges {
+                sheet.detents = [.large()]
+            }
         }
         navigationController?.pushViewController(picker, animated: true)
     }

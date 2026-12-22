@@ -9,6 +9,7 @@
 import Foundation
 import MozillaSync
 import SQLite3
+import Security
 
 struct SyncedLink {
     let title: String
@@ -65,12 +66,13 @@ final class SyncData: @unchecked Sendable {
         static let hasBackup = "FirefoxSync.hasBackup"
     }
 
-    private static let engines = ["bookmarks", "history", "tabs"]
+    private static let passwordKeyService = "com.minh-ton.Reynard.SyncedPasswords"
 
     private let queue = DispatchQueue(label: "com.minh-ton.Reynard.SyncData")
     private let fileManager = FileManager.default
     private var places: PlacesAPI?
     private var tabs: TabsStore?
+    private var logins: LoginStore?
     private let manager = SyncManager()
     private var isAutoSyncing = false
     /// Devices that have not been used for this long are left out of the tab list.
@@ -119,6 +121,11 @@ final class SyncData: @unchecked Sendable {
             }
 
             let authorization = try SyncAccount.shared.syncAuthorization()
+            let items = SyncItem.enabled
+            guard !items.isEmpty else {
+                return ""
+            }
+            let engines = items.map(\.rawValue)
             // Bookmarks and history added on this device since the last sync.
             try self.addLocalChanges()
             let now = Int64(Date().timeIntervalSince1970 * 1000)
@@ -127,14 +134,20 @@ final class SyncData: @unchecked Sendable {
             })
             places.registerWithSyncManager()
             tabs.registerWithSyncManager()
+            var encryptionKeys: [String: String] = [:]
+            if SyncItem.passwords.isEnabled {
+                let key = try Self.passwordKey()
+                try self.openPasswords(key: key).registerWithSyncManager()
+                encryptionKeys["passwords"] = key
+            }
 
             let result = try self.manager.sync(params: SyncParams(
                 reason: .user,
-                engines: .some(engines: Self.engines),
+                engines: .some(engines: engines),
                 // Keeps the account's choice of engines for other devices untouched.
                 engineChoicesModel: .device,
-                enabledEngines: Self.engines,
-                localEncryptionKeys: [:],
+                enabledEngines: engines,
+                localEncryptionKeys: encryptionKeys,
                 authInfo: authorization.info,
                 persistedState: UserDefaults.standard.string(forKey: Keys.persistedState),
                 deviceSettings: DeviceSettings(
@@ -175,8 +188,12 @@ final class SyncData: @unchecked Sendable {
         }
         var summary = ImportSummary()
         summary.backupName = keepSnapshot ? snapshot.lastPathComponent : ""
-        summary.bookmarks = try importBookmarks(from: snapshot.appendingPathComponent("Bookmarks"))
-        summary.visits = try importHistory(from: snapshot.appendingPathComponent("History"))
+        if SyncItem.bookmarks.isEnabled {
+            summary.bookmarks = try importBookmarks(from: snapshot.appendingPathComponent("Bookmarks"))
+        }
+        if SyncItem.history.isEnabled {
+            summary.visits = try importHistory(from: snapshot.appendingPathComponent("History"))
+        }
         defaults.set(true, forKey: Keys.hasBackup)
         return summary
     }
@@ -186,7 +203,11 @@ final class SyncData: @unchecked Sendable {
         queue.async {
             self.places = nil
             self.tabs = nil
-            for name in ["places.db", "places.db-wal", "places.db-shm", "tabs.db", "tabs.db-wal", "tabs.db-shm"] {
+            self.logins?.shutdown()
+            self.logins = nil
+            SecItemDelete(Self.passwordKeyQuery() as CFDictionary)
+            for name in ["places.db", "places.db-wal", "places.db-shm", "tabs.db", "tabs.db-wal", "tabs.db-shm",
+                         "logins.db", "logins.db-wal", "logins.db-shm"] {
                 try? self.fileManager.removeItem(at: self.directory.appendingPathComponent(name))
             }
             UserDefaults.standard.removeObject(forKey: Keys.persistedState)
@@ -195,6 +216,61 @@ final class SyncData: @unchecked Sendable {
             UserDefaults.standard.removeObject(forKey: Keys.lastSync)
             self.notifyChange()
         }
+    }
+
+    // MARK: - Passwords
+
+    func passwords(_ completion: @escaping @MainActor (Result<[SyncedPassword], Error>) -> Void) {
+        run(completion) {
+            try self.open()
+            return try self.openPasswords(key: Self.passwordKey()).list()
+                .map { SyncedPassword(site: $0.origin, username: $0.username, password: $0.password) }
+                .sorted { ($0.site, $0.username) < ($1.site, $1.username) }
+        }
+    }
+
+    private func openPasswords(key: String) -> LoginStore {
+        if let logins {
+            return logins
+        }
+        let store = createLoginStoreWithStaticKeyManager(
+            path: directory.appendingPathComponent("logins.db").path,
+            key: key
+        )
+        logins = store
+        return store
+    }
+
+    private static func passwordKeyQuery() -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: passwordKeyService,
+            kSecAttrAccount as String: "key",
+        ]
+    }
+
+    /// The key the password database is encrypted with, made on first use and kept in the keychain.
+    private static func passwordKey() throws -> String {
+        var query = passwordKeyQuery()
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecSuccess, let data = result as? Data, let key = String(data: data, encoding: .utf8) {
+            return key
+        }
+        // Any other failure must not replace a key that may still exist.
+        guard status == errSecItemNotFound else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+        let key = try createKey()
+        var item = passwordKeyQuery()
+        item[kSecValueData as String] = Data(key.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        let added = SecItemAdd(item as CFDictionary, nil)
+        guard added == errSecSuccess else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(added))
+        }
+        return key
     }
 
     // MARK: - Storage
