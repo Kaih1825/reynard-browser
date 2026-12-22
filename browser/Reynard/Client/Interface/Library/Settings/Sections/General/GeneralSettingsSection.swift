@@ -10,6 +10,7 @@ import UIKit
 struct GeneralSettingsSection {
     enum Row: CaseIterable {
         case addons
+        case firefoxSync
         case browsing
         case search
         case newTab
@@ -30,6 +31,8 @@ struct GeneralSettingsSection {
         switch Row.allCases[index] {
         case .addons:
             return SettingsViewUtils.disclosureCell(title: NSLocalizedString("Add-ons", comment: ""))
+        case .firefoxSync:
+            return SettingsViewUtils.disclosureCell(title: "Firefox 同步（實驗）")
         case .browsing:
             return SettingsViewUtils.disclosureCell(title: NSLocalizedString("Browsing", comment: ""))
         case .search:
@@ -54,6 +57,8 @@ struct GeneralSettingsSection {
         switch Row.allCases[index] {
         case .addons:
             destination = AddonsPreferencesViewController()
+        case .firefoxSync:
+            destination = FirefoxSyncViewController()
         case .browsing:
             destination = BrowsingPreferencesViewController()
         case .search:

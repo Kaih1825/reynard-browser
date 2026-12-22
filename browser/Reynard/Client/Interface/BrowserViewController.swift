@@ -215,6 +215,14 @@ final class BrowserViewController: UIViewController {
     
     override func viewDidLoad() {
         super.viewDidLoad()
+        FirefoxSyncViewController.openTabs = { [weak self] in
+            (self?.tabManager.regularTabs ?? []).compactMap { tab in
+                guard let url = tab.url.flatMap(URL.init(string:)), url.scheme?.hasPrefix("http") == true else {
+                    return nil
+                }
+                return SyncedLink(title: tab.title, url: url)
+            }
+        }
         view.backgroundColor = .systemBackground
         
         if sidebarCoordinator.installHostIfNeeded() {
