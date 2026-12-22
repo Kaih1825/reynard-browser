@@ -23,6 +23,7 @@ final class TabOverviewTopToolbar: UIView {
     var onAddTab: (() -> Void)?
     var onDone: (() -> Void)?
     var onTabModeChange: ((TabOverview.Mode) -> Void)?
+    var onShowSyncedTabs: (() -> Void)?
     
     private let clearTabsButton = TabOverviewToolbarButton(action: .clear)
     private let addTabButton = TabOverviewToolbarButton(action: .add)
@@ -48,6 +49,13 @@ final class TabOverviewTopToolbar: UIView {
     }
     
     func apply(tabCount: Int, visibleTabCount: Int, hasVisibleTab: Bool) {
+        // The synced page is a third segment, present only while sync is in use.
+        let syncedIndex = 2
+        if SyncData.shared.isActive, tabModeControl.numberOfSegments == syncedIndex {
+            tabModeControl.insertSegment(withTitle: "同步", at: syncedIndex, animated: false)
+        } else if !SyncData.shared.isActive, tabModeControl.numberOfSegments > syncedIndex {
+            tabModeControl.removeSegment(at: syncedIndex, animated: false)
+        }
         tabModeControl.setTitle(
             String.localizedStringWithFormat(NSLocalizedString("%d Tabs", comment: "Tab count"), tabCount),
             forSegmentAt: TabOverview.Mode.regularTabs.rawValue
@@ -135,6 +143,10 @@ final class TabOverviewTopToolbar: UIView {
     @objc private func addTabButtonTapped() { onAddTab?() }
     @objc private func doneTapped() { onDone?() }
     @objc private func tabModeControlChanged() {
-        onTabModeChange?(TabOverview.Mode(rawValue: tabModeControl.selectedSegmentIndex) ?? .regularTabs)
+        guard let mode = TabOverview.Mode(rawValue: tabModeControl.selectedSegmentIndex) else {
+            onShowSyncedTabs?()
+            return
+        }
+        onTabModeChange?(mode)
     }
 }
