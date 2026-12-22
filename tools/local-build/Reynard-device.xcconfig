@@ -1,0 +1,5 @@
+// Device build for the IPA: real engine headers (for the two GeckoView .mm files),
+// link stubs from build-support/dist. No engine compile.
+#include "Reynard.xcconfig"
+ENGINE_INCLUDE = $(SRCROOT)/../../app-0.25.1/engine/firefox/obj-aarch64-apple-ios/dist/include
+HEADER_SEARCH_PATHS = $(inherited) $(ENGINE_INCLUDE) $(ENGINE_INCLUDE)/GeckoView $(SRCROOT)/GeckoView

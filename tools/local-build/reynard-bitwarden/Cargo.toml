@@ -1,0 +1,19 @@
+[package]
+name = "reynard-bitwarden"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# "test-support" is what exports the Noise provider and the backend traits outside the crate.
+bitwarden-crypto = { path = "../sdk-internal/crates/bitwarden-crypto" }
+bitwarden-ipc = { path = "../sdk-internal/crates/bitwarden-ipc", features = ["test-support"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "rt-multi-thread"] }
+
+[workspace]
