@@ -1,5 +1,5 @@
 diff --git a/dom/base/Navigator.cpp b/dom/base/Navigator.cpp
-index 276607268890..476f10694627 100644
+index 2766072688..e1c8f18060 100644
 --- a/dom/base/Navigator.cpp
 +++ b/dom/base/Navigator.cpp
 @@ -311,6 +311,19 @@ void Navigator::GetAppCodeName(nsAString& aAppCodeName, ErrorResult& aRv) {
@@ -62,7 +62,22 @@ index 276607268890..476f10694627 100644
    if (aCallerType != CallerType::System) {
      // If fingerprinting resistance is on, we will spoof this value. See
      // nsRFPService.h for details about spoofed values.
-@@ -2053,6 +2092,18 @@ void Navigator::ClearPlatformCache() {
+@@ -858,6 +897,14 @@ bool Navigator::Vibrate(const nsTArray<uint32_t>& aPattern) {
+   permissionHandler->GetPermission(kVibrationPermissionType, &permission,
+                                    false);
+ 
++#ifdef XP_IOS
++  // Nothing on iOS answers "Vibration:Request", so allow it like Android
++  // browsers do, unless the site was explicitly denied.
++  if (permission != nsIPermissionManager::DENY_ACTION) {
++    permission = nsIPermissionManager::ALLOW_ACTION;
++  }
++#endif
++
+   if (permission == nsIPermissionManager::DENY_ACTION) {
+     // Abort without observer service or on denied session permission.
+     SetVibrationPermission(false /* permitted */, false /* persistent */);
+@@ -2053,6 +2100,18 @@ void Navigator::ClearPlatformCache() {
    Navigator_Binding::ClearCachedPlatformValue(this);
  }
  
@@ -81,7 +96,7 @@ index 276607268890..476f10694627 100644
  void Navigator::ClearLanguageCache() {
    Navigator_Binding::ClearCachedLanguageValue(this);
    Navigator_Binding::ClearCachedLanguagesValue(this);
-@@ -2082,6 +2133,8 @@ nsresult Navigator::GetPlatform(nsAString& aPlatform, Document* aCallerDoc,
+@@ -2082,6 +2141,8 @@ nsresult Navigator::GetPlatform(nsAString& aPlatform, Document* aCallerDoc,
  #elif defined(XP_MACOSX)
    // Always return "MacIntel", even on ARM64 macOS like Safari does.
    aPlatform.AssignLiteral("MacIntel");
