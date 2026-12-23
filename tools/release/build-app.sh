@@ -29,7 +29,8 @@ mkdir -p "$DIST_DIR"
 
 cp "$XCCONFIG_PATH" "$BUILD_XCCONFIG_PATH"
 
-BUILD_SHA=$(git -C "$ROOT_DIR" rev-parse HEAD | cut -c1-7)
+# REYNARD_BUILD overrides the build number (the fork's cloud build uses its run number).
+BUILD_SHA=${REYNARD_BUILD:-$(git -C "$ROOT_DIR" rev-parse HEAD | cut -c1-7)}
 sed -i '' -E \
 	-e "s|^CURRENT_BUILD = .*|CURRENT_BUILD = $BUILD_SHA|" \
 	"$BUILD_XCCONFIG_PATH"

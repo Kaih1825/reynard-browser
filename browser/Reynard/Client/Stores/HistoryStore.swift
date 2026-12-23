@@ -29,6 +29,8 @@ final class HistoryStore {
     
     private enum Constants {
         static let databaseName = "History"
+        static let frequentSitesMinimumVisitCount = 3
+        static let frequentSitesComputationInterval: TimeInterval = 300
     }
     
     private struct StorageURLs {
@@ -41,6 +43,9 @@ final class HistoryStore {
     private let stateQueue = DispatchQueue(label: "com.minh-ton.Reynard.HistoryStore.Queue", qos: .userInitiated)
     private var database: OpaquePointer?
     private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    private var cachedFrequentSites: [HistorySiteSnapshot] = []
+    private var frequentSitesLimit = 0
+    private var frequentSitesComputedAt: Date?
     
     // MARK: - Lifecycle
     
@@ -59,11 +64,11 @@ final class HistoryStore {
             databaseURL: directoryURL.appendingPathComponent(Constants.databaseName, isDirectory: false)
         )
         
-        stateQueue.sync {
-            prepareStorageLocked()
-            openDatabaseLocked()
-            configureDatabaseLocked()
-            createSchemaLocked()
+        stateQueue.async {
+            self.prepareStorageLocked()
+            self.openDatabaseLocked()
+            self.configureDatabaseLocked()
+            self.createSchemaLocked()
         }
     }
     
@@ -118,12 +123,6 @@ final class HistoryStore {
     func currentSnapshot(limit: Int, offset: Int) -> HistoryStoreSnapshot {
         stateQueue.sync {
             HistoryStoreSnapshot(items: fetchSitesLocked(limit: limit, offset: offset))
-        }
-    }
-    
-    func frequentSites(limit: Int, minVisitCount: Int) -> HistoryStoreSnapshot {
-        stateQueue.sync {
-            HistoryStoreSnapshot(items: fetchFrequentSitesLocked(limit: limit, minVisitCount: minVisitCount))
         }
     }
     
@@ -210,12 +209,62 @@ final class HistoryStore {
                 self.postDidChange()
             }
         }
+        
+        cachedFrequentSites.removeAll { $0.id == siteID }
+        NotificationCenter.default.post(name: .frequentSitesDidChange, object: self)
     }
     
     func clearVisits(since startDate: Date?) {
         stateQueue.async {
             if self.clearHistoryLocked(since: startDate) {
                 self.postDidChange()
+            }
+        }
+        
+        clearFrequentSites()
+        NotificationCenter.default.post(name: .frequentSitesDidChange, object: self)
+    }
+    
+    // MARK: - Frequent Sites
+    
+    func frequentSites(limit: Int) -> [HistorySiteSnapshot] {
+        if limit != frequentSitesLimit {
+            frequentSitesLimit = limit
+            recomputeFrequentSites()
+        }
+        
+        return cachedFrequentSites
+    }
+    
+    func recomputeFrequentSitesIfNecessary() {
+        let isRecentlyComputed = frequentSitesComputedAt.map {
+            Date().timeIntervalSince($0) < Constants.frequentSitesComputationInterval
+        } ?? false
+        guard !isRecentlyComputed else {
+            return
+        }
+        
+        recomputeFrequentSites()
+    }
+    
+    func clearFrequentSites() {
+        cachedFrequentSites = []
+        frequentSitesComputedAt = nil
+    }
+    
+    func recomputeFrequentSites() {
+        let limit = frequentSitesLimit
+        stateQueue.async {
+            let sites = self.fetchFrequentSitesLocked(limit: limit, minVisitCount: Constants.frequentSitesMinimumVisitCount)
+            DispatchQueue.main.async {
+                guard limit == self.frequentSitesLimit else {
+                    return
+                }
+                
+                self.cachedFrequentSites = sites
+                self.frequentSitesComputedAt = Date()
+                FaviconStore.shared.preloadFavicons(for: sites.map(\.url))
+                NotificationCenter.default.post(name: .frequentSitesDidChange, object: self)
             }
         }
     }

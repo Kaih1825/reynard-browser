@@ -63,11 +63,11 @@ final class BrowserWindow {
         }
     }
     
-    func openExternalURL(_ url: URL) {
+    func openExternalInput(_ input: String) {
         DispatchQueue.main.async { [self] in
             rootViewController.loadViewIfNeeded()
             rootViewController.sidebarCoordinator.loadContentIfNeeded()
-            rootViewController.sidebarCoordinator.openExternalURL(url)
+            rootViewController.sidebarCoordinator.openExternalInput(input)
         }
     }
 }

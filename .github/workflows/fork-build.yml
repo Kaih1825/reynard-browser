@@ -1,0 +1,114 @@
+name: Fork build (SideStore)
+
+# Upstream's release and nightly workflows only run in the upstream repository.
+# This one builds the standard variant and publishes it to the "sidestore"
+# release, whose source.json SideStore reads for updates.
+on:
+  workflow_dispatch:
+  push:
+    branches: [sidestore-build]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-build
+  cancel-in-progress: true
+
+jobs:
+  gecko-1:
+    name: Build Gecko (1/3)
+    uses: ./.github/workflows/build-gecko.yml
+    with:
+      checkout_ref: ${{ github.sha }}
+      variant: standard
+
+  gecko-2:
+    name: Build Gecko (2/3)
+    needs: gecko-1
+    if: ${{ needs.gecko-1.outputs.checkpoint != '' }}
+    uses: ./.github/workflows/build-gecko.yml
+    with:
+      checkout_ref: ${{ github.sha }}
+      variant: standard
+      checkpoint: ${{ needs.gecko-1.outputs.checkpoint }}
+
+  gecko-3:
+    name: Build Gecko (3/3)
+    needs: gecko-2
+    if: ${{ needs.gecko-2.outputs.checkpoint != '' }}
+    uses: ./.github/workflows/build-gecko.yml
+    with:
+      checkout_ref: ${{ github.sha }}
+      variant: standard
+      checkpoint: ${{ needs.gecko-2.outputs.checkpoint }}
+      final: true
+
+  app:
+    name: Package and publish
+    needs: [gecko-1, gecko-2, gecko-3]
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: xcode-27
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.2'
+
+      - name: Install Rust for iOS
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Compile third-party dependencies
+        run: |
+          ./tools/development/build-deps.sh
+          ./tools/ci/fork-deps.sh
+
+      - name: Restore Gecko dist
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/gecko-dist.tar
+          key: gecko-dist-${{ github.run_id }}-standard
+          fail-on-cache-miss: true
+
+      - name: Extract Gecko dist
+        run: tar -xpf "$RUNNER_TEMP/gecko-dist.tar"
+
+      - name: Install ldid
+        run: brew install ldid
+
+      - name: Build Reynard.ipa
+        env:
+          REYNARD_BUILD: ${{ github.run_number }}
+        run: |
+          ./tools/release/build-app.sh --no-signing
+          ./tools/release/create-ipa.sh
+          ./tools/ci/finish-ipa.sh dist/Reynard.ipa
+
+      - name: Upload Reynard.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reynard.ipa
+          path: dist/Reynard.ipa
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Publish SideStore source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/ci/source.py dist/Reynard.ipa "$GITHUB_RUN_NUMBER" dist/source.json
+          gh release view sidestore >/dev/null 2>&1 ||
+            gh release create sidestore --target "$GITHUB_SHA" --title "SideStore builds" --notes "Latest cloud build."
+          gh release upload sidestore dist/Reynard.ipa dist/source.json --clobber

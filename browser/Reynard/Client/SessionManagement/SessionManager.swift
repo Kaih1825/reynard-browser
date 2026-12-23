@@ -126,6 +126,10 @@ final class SessionManager {
         }
     }
     
+    func isActive(_ session: GeckoSession) -> Bool {
+        return sessionsRequestedActive[ObjectIdentifier(session)] != nil
+    }
+    
     private func prioritizeIfContainsFormData(_ session: GeckoSession) {
         let identifier = ObjectIdentifier(session)
         formDataPriorityTasks[identifier]?.cancel()

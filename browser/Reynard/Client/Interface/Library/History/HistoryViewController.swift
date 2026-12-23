@@ -635,7 +635,7 @@ final class HistoryViewController: UIViewController, UITableViewDataSource, UITa
             return nil
         }
         
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             let copy = UIAction(
                 title: NSLocalizedString("Copy", comment: ""),
                 image: UIImage(named: "reynard.document.on.document")

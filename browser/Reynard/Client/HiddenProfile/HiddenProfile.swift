@@ -215,7 +215,8 @@ final class HiddenProfileTapTrigger: NSObject, UIGestureRecognizerDelegate {
     }
     
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
-        guard HiddenProfile.isEnabled, !HiddenProfile.isActive, let target, !target.isHidden,
+        guard HiddenProfile.isEnabled, !HiddenProfile.isActive, let target,
+              sequence(first: target, next: { $0.superview }).allSatisfy({ !$0.isHidden && $0.alpha > 0.01 }),
               target.window != nil,
               target.bounds.insetBy(dx: -12, dy: -12).contains(recognizer.location(in: target)) else {
             count = 0

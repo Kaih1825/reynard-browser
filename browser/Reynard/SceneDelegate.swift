@@ -81,28 +81,42 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         
         guard let incomingURL = urlContexts.first?.url,
-              let resolvedURL = resolvedBrowserURL(from: incomingURL) else {
+              let browserInput = browserInput(from: incomingURL) else {
             return
         }
         
-        browserWindow?.openExternalURL(resolvedURL)
+        browserWindow?.openExternalInput(browserInput)
     }
     
-    private func resolvedBrowserURL(from incomingURL: URL) -> URL? {
+    private func browserInput(from incomingURL: URL) -> String? {
         guard let scheme = incomingURL.scheme?.lowercased() else {
             return nil
         }
         
         if scheme == "http" || scheme == "https" {
-            return incomingURL
+            return incomingURL.absoluteString
         }
         
         guard scheme == "reynard",
               let components = URLComponents(url: incomingURL, resolvingAgainstBaseURL: false),
-              let encodedURL = components.queryItems?.first(where: { $0.name == "url" })?.value else {
+              let input = components.queryItems?.first(where: { $0.name == "url" })?.value else {
             return nil
         }
         
-        return URL(string: encodedURL)
+        return unencodedAddress(in: incomingURL) ?? input
+    }
+    
+    /// `reynard://open?url=https://a.com/?x=1&y=2`, with the address pasted in as it
+    /// is: everything after `url=` belongs to it, `&` included. An encoded address
+    /// starts with `https%3A` and is left to the normal query parsing.
+    private func unencodedAddress(in incomingURL: URL) -> String? {
+        let link = incomingURL.absoluteString
+        guard let marker = link.range(of: "?url=") else {
+            return nil
+        }
+        
+        let rest = String(link[marker.upperBound...])
+        let lowercased = rest.lowercased()
+        return lowercased.hasPrefix("http://") || lowercased.hasPrefix("https://") ? rest : nil
     }
 }

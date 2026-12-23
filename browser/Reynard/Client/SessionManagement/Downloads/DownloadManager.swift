@@ -256,6 +256,7 @@ final class DownloadManager {
             )
             self.store.markUnviewed(id: active.id, initiatorID: active.initiatorID)
             self.postDidChange()
+            self.postDidFinishDownloadLocked()
         }
     }
     
@@ -564,6 +565,7 @@ final class DownloadManager {
         )
         self.store.markUnviewed(id: download.id, initiatorID: download.initiatorID)
         postDidChange()
+        postDidFinishDownloadLocked()
     }
     
     private func failDownloadLocked(_ download: FetchDownload, run: Int) {
@@ -741,6 +743,16 @@ final class DownloadManager {
     private func postDidStartDownload() {
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: .downloadStoreDidStartDownload, object: self)
+        }
+    }
+    
+    private func postDidFinishDownloadLocked() {
+        guard fetchDownloads.isEmpty, capturedDownloads.isEmpty else {
+            return
+        }
+        
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .downloadStoreDidFinishLastDownload, object: self)
         }
     }
 }
