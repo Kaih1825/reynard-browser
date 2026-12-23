@@ -130,6 +130,9 @@ jobs:
           cp "$RUNNER_TEMP/gecko-environment" "$RUNNER_TEMP/gecko-checkpoint/environment"
           COPYFILE_DISABLE=1 tar --format pax --exclude engine/firefox/.git -cf - engine/firefox \
             | zstd -3 -T0 -o "$RUNNER_TEMP/gecko-checkpoint/firefox.tar.zst"
+          # The cache action compresses the archive into a second file; without
+          # the build tree gone the runner runs out of disk and nothing is saved.
+          find engine/firefox -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           echo "key=gecko-checkpoint-$GITHUB_RUN_ID-$GECKO_VARIANT-$JOB_STARTED" >> "$GITHUB_OUTPUT"
 
       - name: Save Gecko checkpoint
