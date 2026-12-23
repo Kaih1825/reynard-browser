@@ -138,6 +138,12 @@ text = prefs.read_text()
 if "browser.translations.enable" not in text:
     prefs.write_text(text + 'pref("browser.translations.enable", true);\n')
 
+# On iOS 27 every WebAssembly.Memory fails with "out of memory" (Bitwarden then
+# says WebAssembly is unsupported) unless the large per-memory reservation is off.
+text = prefs.read_text()
+if "javascript.options.wasm_disable_huge_memory" not in text:
+    prefs.write_text(text + 'pref("javascript.options.wasm_disable_huge_memory", true);\n')
+
 # Into Chinese, Japanese or Korean the model often returns a link's tag empty, and
 # the engine then keeps the original English, which piles up in front of the
 # translated sentence that already says it. Drop that leftover text instead.
