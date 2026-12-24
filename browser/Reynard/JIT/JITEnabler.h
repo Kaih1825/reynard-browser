@@ -23,12 +23,6 @@ NS_SWIFT_NAME(enableJIT(forPID:hasTXMSupport:));
 
 - (void)detachAllJITSessions NS_SWIFT_NAME(detachAllJITSessions());
 
-/// Cellular data support: do not give up a tunnel that cannot be rebuilt.
-@property(atomic, assign) BOOL keepsTunnel;
-
-/// Builds the tunnel ahead of time.
-- (BOOL)prepareTunnel:(NSError *_Nullable *_Nullable)error NS_SWIFT_NAME(prepareTunnel());
-
 @end
 
 NS_ASSUME_NONNULL_END

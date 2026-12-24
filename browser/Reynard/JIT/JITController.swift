@@ -70,26 +70,11 @@ final class JITController {
     }
     
     private func prewarmJITEnabler() {
-        guard #available(iOS 17.4, *), !usePtraceJIT(), Prefs.JITSettings.isJITEnabled else {
-            return
-        }
-        
-        let jitEnabler = self.jitEnabler
-        guard Prefs.JITSettings.isCellularDataEnabled else {
+        if #available(iOS 17.4, *), !usePtraceJIT(), Prefs.JITSettings.isJITEnabled {
+            let jitEnabler = self.jitEnabler
             jitEnabler.usesLoopbackVPN = Prefs.DeveloperSettings.jitWithLoopbackVPNEnabled
             attachWorkQueue.async { jitEnabler.prewarm() }
-            return
         }
-        
-        // Cellular data support works through the loopback VPN.
-        jitEnabler.usesLoopbackVPN = true
-        jitEnabler.keepsTunnel = true
-        CellularDataCoordinator.shared.start(
-            prepareTunnel: { try jitEnabler.prepareTunnel() },
-            deliver: { [weak self] notification in
-                self?.handleChildProcessNotification(notification)
-            }
-        )
     }
     
     private func isDDIMissing() -> Bool {
@@ -288,7 +273,7 @@ final class JITController {
         let messageText: String
         if usePtraceJIT() {
             messageText = NSLocalizedString("It's extremely rare that you encounter this issue! Make sure that your TrollStore installation or jailbroken environment is properly configured.\n\nYou may use the browser without JIT temporarily until the next launch by activating JIT-Less Mode.", comment: "Paragraph break intentional")
-        } else if Prefs.DeveloperSettings.jitWithLoopbackVPNEnabled || Prefs.JITSettings.isCellularDataEnabled {
+        } else if Prefs.DeveloperSettings.jitWithLoopbackVPNEnabled {
             messageText = NSLocalizedString("Please check that your pairing file is valid, your loopback VPN is on, and you're connected to a stable Wi-Fi network.\n\nYou may use the browser without JIT temporarily until the next launch by activating JIT-Less Mode.", comment: "Paragraph break intentional")
         } else {
             messageText = NSLocalizedString("Please check that your pairing file is valid. If it wasn't generated with iloader, it might no longer work with Reynard. Generate a new one with iloader, import it in Settings, then enable JIT again.\n\nYou may use the browser without JIT temporarily until the next launch by activating JIT-Less Mode.", comment: "Paragraph break intentional")
@@ -392,15 +377,6 @@ final class JITController {
     }
     
     @objc private func handleChildProcessNotification(_ notification: Notification) {
-        guard Thread.isMainThread else {
-            DispatchQueue.main.async { self.handleChildProcessNotification(notification) }
-            return
-        }
-        
-        guard !CellularDataCoordinator.shared.hold(notification) else {
-            return
-        }
-        
         guard
             let userInfo = notification.userInfo,
             let pidNumber = userInfo["pid"] as? NSNumber,

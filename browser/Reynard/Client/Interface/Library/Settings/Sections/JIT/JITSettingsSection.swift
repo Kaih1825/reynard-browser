@@ -17,9 +17,6 @@ final class JITSettingsSection: NSObject {
     enum Row: CaseIterable {
         case enableJIT
         case importPairingFile
-        case cellularData
-        case installDataOffShortcut
-        case installDataOnShortcut
     }
     
     weak var settingsController: SettingsViewController?
@@ -45,7 +42,6 @@ final class JITSettingsSection: NSObject {
     }
     
     private let jitSwitch = UISwitch()
-    private let cellularDataSwitch = UISwitch()
     private let backgroundQueue = DispatchQueue(label: "com.minh-ton.Reynard.JITSettingsSection.Queue", qos: .userInitiated)
     private var isJITLessModeActive = false
     private var activeDDIDownloadToken: UUID?
@@ -81,16 +77,6 @@ final class JITSettingsSection: NSObject {
             }
             
             return cell
-        case .cellularData:
-            let cell = SettingsTableViewCell(style: .default, reuseIdentifier: nil)
-            cell.textLabel?.text = NSLocalizedString("Cellular Data Support", comment: "")
-            cell.selectionStyle = .none
-            cell.accessoryView = cellularDataSwitch
-            return cell
-        case .installDataOffShortcut:
-            return SettingsViewUtils.actionCell(title: NSLocalizedString("Add “Cellular Data Off” Shortcut…", comment: ""), tintColor: tintColor)
-        case .installDataOnShortcut:
-            return SettingsViewUtils.actionCell(title: NSLocalizedString("Add “Cellular Data On” Shortcut…", comment: ""), tintColor: tintColor)
         }
     }
     
@@ -108,7 +94,6 @@ final class JITSettingsSection: NSObject {
             stackView.addArrangedSubview(jitlessStatusLabel())
         }
         stackView.addArrangedSubview(performanceDetailLabel())
-        stackView.addArrangedSubview(cellularDataDetailLabel())
         
         if #unavailable(iOS 17.4) {
             stackView.addArrangedSubview(unsupportedVersionWarningLabel())
@@ -128,14 +113,7 @@ final class JITSettingsSection: NSObject {
     func refreshDisplayedState() {
         jitSwitch.isEnabled = Prefs.JITSettings.hasPairingFile
         jitSwitch.isOn = Prefs.JITSettings.isJITEnabled
-        cellularDataSwitch.isEnabled = jitSwitch.isEnabled
-        cellularDataSwitch.isOn = Prefs.JITSettings.isCellularDataEnabled
         isJITLessModeActive = JITController.shared.isJITLessModeActive
-    }
-    
-    @objc private func cellularDataSwitchChanged(_ sender: UISwitch) {
-        Prefs.JITSettings.isCellularDataEnabled = sender.isOn
-        showRestartAlert()
     }
     
     @objc private func jitSwitchChanged(_ sender: UISwitch) {
@@ -153,40 +131,10 @@ final class JITSettingsSection: NSObject {
     }
     
     func selectRow(at index: Int, from viewController: UIViewController) {
-        guard Row.allCases.indices.contains(index) else {
+        guard Row.allCases.indices.contains(index), Row.allCases[index] == .importPairingFile else {
             return
         }
-        
-        switch Row.allCases[index] {
-        case .importPairingFile:
-            choosePairingFile(from: viewController)
-        case .installDataOffShortcut:
-            shareShortcut(named: CellularDataCoordinator.dataOffShortcut, from: viewController)
-        case .installDataOnShortcut:
-            shareShortcut(named: CellularDataCoordinator.dataOnShortcut, from: viewController)
-        case .enableJIT, .cellularData:
-            break
-        }
-    }
-    
-    // iOS does not let an app create shortcuts, so hand a bundled one to the
-    // Shortcuts app and let the user confirm it there.
-    private func shareShortcut(named name: String, from viewController: UIViewController) {
-        if let tableView = settingsController?.tableView, let selected = tableView.indexPathForSelectedRow {
-            tableView.deselectRow(at: selected, animated: true)
-        }
-        
-        guard let url = Bundle.main.url(forResource: name, withExtension: "shortcut") else {
-            return
-        }
-        
-        let activityViewController = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        if let popover = activityViewController.popoverPresentationController {
-            popover.sourceView = viewController.view
-            popover.sourceRect = CGRect(x: viewController.view.bounds.midX, y: viewController.view.bounds.midY, width: 0, height: 0)
-            popover.permittedArrowDirections = []
-        }
-        viewController.present(activityViewController, animated: true)
+        choosePairingFile(from: viewController)
     }
     
     private func choosePairingFile(from viewController: UIViewController) {
@@ -312,7 +260,6 @@ final class JITSettingsSection: NSObject {
     
     private func connectSwitchActions() {
         jitSwitch.addTarget(self, action: #selector(jitSwitchChanged(_:)), for: .valueChanged)
-        cellularDataSwitch.addTarget(self, action: #selector(cellularDataSwitchChanged(_:)), for: .valueChanged)
     }
     
     private func jitlessStatusLabel() -> UILabel {
@@ -335,16 +282,6 @@ final class JITSettingsSection: NSObject {
         detailLabel.adjustsFontForContentSizeCategory = true
         detailLabel.textColor = .secondaryLabel
         detailLabel.text = NSLocalizedString("Enable JIT to improve performance and ensure websites work properly.", comment: "")
-        return detailLabel
-    }
-    
-    private func cellularDataDetailLabel() -> UILabel {
-        let detailLabel = UILabel()
-        detailLabel.numberOfLines = 0
-        detailLabel.font = UIFont.preferredFont(forTextStyle: .footnote)
-        detailLabel.adjustsFontForContentSizeCategory = true
-        detailLabel.textColor = .secondaryLabel
-        detailLabel.text = NSLocalizedString("Cellular Data Support keeps JIT working on mobile data. If Reynard is opened without Wi-Fi, it runs the two shortcuts below to turn cellular data off for a moment. Add both first, and keep your loopback VPN on.", comment: "")
         return detailLabel
     }
     

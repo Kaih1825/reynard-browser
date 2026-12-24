@@ -22,7 +22,6 @@
 
 - (DeviceProvider *)getProvider:(NSError **)error;
 - (void)discardProvider:(DeviceProvider *)provider;
-- (void)replaceProvider:(DeviceProvider *)provider;
 - (void)resolveJITHelper;
 
 @end
@@ -126,13 +125,7 @@
         
         BOOL connected = connectDebugSession(provider, &session, NULL);
         if (!connected) {
-            // With cellular data support a new tunnel often cannot be built, so the
-            // old one is only dropped once its replacement exists.
-            if (self.keepsTunnel) {
-                [self replaceProvider:provider];
-            } else {
-                [self discardProvider:provider];
-            }
+            [self discardProvider:provider];
             releaseDeviceProvider(provider);
             
             provider = [self getProvider:error];
@@ -199,23 +192,6 @@
     }
     
     return NO;
-}
-
-- (BOOL)prepareTunnel:(NSError **)error {
-    DeviceProvider *provider = [self getProvider:error];
-    releaseDeviceProvider(provider);
-    return provider != NULL;
-}
-
-- (void)replaceProvider:(DeviceProvider *)provider {
-    dispatch_sync(self.providerQueue, ^{
-        if (self.sharedProvider != provider) return;
-        DeviceProvider *replacement = createDeviceProvider(pairingFilePath(), @"10.7.0.1", NULL);
-        if (!replacement) return;
-        self.sharedProvider = replacement;
-        self.didEnsureDDIMounted = NO;
-        releaseDeviceProvider(provider);
-    });
 }
 
 - (void)prewarm {

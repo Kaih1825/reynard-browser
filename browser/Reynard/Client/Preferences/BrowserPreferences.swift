@@ -49,7 +49,6 @@ final class BrowserPreferences {
             
             // JIT
             key("JITSettings", "isJITEnabled"): false,
-            key("JITSettings", "isCellularDataEnabled"): false,
             
             // Compatibility
             key("CompatibilitySettings", "androidUserAgentDomains"): [],
@@ -1187,11 +1186,6 @@ final class BrowserPreferences {
                     NotificationCenter.default.post(name: .homepageSettingsDidChange, object: nil)
                 }
             }
-        }
-        
-        static var isCellularDataEnabled: Bool {
-            get { prefs.bool(forSetting: "JITSettings", key: "isCellularDataEnabled") }
-            set { prefs.set(newValue, forSetting: "JITSettings", key: "isCellularDataEnabled") }
         }
     }
     
