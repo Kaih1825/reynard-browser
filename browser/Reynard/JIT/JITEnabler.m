@@ -21,20 +21,13 @@
 @property(nonatomic, copy) NSString *jitHelper;
 
 - (DeviceProvider *)getProvider:(NSError **)error;
+- (void)discardProvider:(DeviceProvider *)provider;
+- (void)replaceProvider:(DeviceProvider *)provider;
 - (void)resolveJITHelper;
 
 @end
 
 @implementation JITEnabler
-
-+ (JITEnabler *)shared {
-    static JITEnabler *sharedEnabler = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        sharedEnabler = [[self alloc] init];
-    });
-    return sharedEnabler;
-}
 
 - (instancetype)init {
     self = [super init];
@@ -131,10 +124,23 @@
         DebugSession session = {0};
         IdeviceFfiError *ffiError = NULL;
         
-        BOOL sharesTunnel = self.sharesTunnel;
-        BOOL connected = sharesTunnel
-            ? [self connectSharedSession:&session provider:provider error:error]
-            : connectDebugSession(provider, &session, @"10.7.0.1", error);
+        BOOL connected = connectDebugSession(provider, &session, NULL);
+        if (!connected) {
+            // With cellular data support a new tunnel often cannot be built, so the
+            // old one is only dropped once its replacement exists.
+            if (self.keepsTunnel) {
+                [self replaceProvider:provider];
+            } else {
+                [self discardProvider:provider];
+            }
+            releaseDeviceProvider(provider);
+            
+            provider = [self getProvider:error];
+            if (!provider) return NO;
+            connected = connectDebugSession(provider, &session, error);
+        }
+        
+        releaseDeviceProvider(provider);
         if (!connected) return NO;
         
         ProcessControlHandle *processControl = NULL;
@@ -168,11 +174,6 @@
         logger([NSString stringWithFormat:@"Attach response for pid %d: %@", pid, attachResponse.length > 0 ? @"<stop packet>" : @"<no response>"]);
         
         if (hasTXMSupport) {
-            // The monitor probes with new connections, which iOS refuses on cellular data.
-            if (!sharesTunnel) {
-                registerJITEndpointForPID(pid, @"10.7.0.1", 49152);
-            }
-            
             DebugSession *persistentSession = malloc(sizeof(*persistentSession));
             if (!persistentSession) {
                 freeDebugSession(&session);
@@ -181,10 +182,6 @@
             }
             
             *persistentSession = session;
-            session.adapter = NULL;
-            session.handshake = NULL;
-            session.remoteServer = NULL;
-            session.debugProxy = NULL;
             
             // TXM iOS 26+ workaround
             dispatch_async(debugServiceQueue(), ^{
@@ -205,45 +202,27 @@
 }
 
 - (BOOL)prepareTunnel:(NSError **)error {
-    return [self getProvider:error] != NULL;
+    DeviceProvider *provider = [self getProvider:error];
+    releaseDeviceProvider(provider);
+    return provider != NULL;
 }
 
-// Tabs share one tunnel. If it has died, build a new one and try once more
-// (that only succeeds on Wi-Fi or with cellular data off).
-- (BOOL)connectSharedSession:(DebugSession *)session provider:(DeviceProvider *)provider error:(NSError **)error {
-    __block BOOL connected = NO;
-    __block NSError *connectError = nil;
-    
+- (void)replaceProvider:(DeviceProvider *)provider {
     dispatch_sync(self.providerQueue, ^{
-        DeviceProvider *current = self.sharedProvider ?: provider;
-        NSError *firstError = nil;
-        connected = connectDebugSessionOnProvider(current, session, &firstError);
-        if (connected) return;
-        
-        logger([NSString stringWithFormat:@"Shared tunnel failed, rebuilding: %@", firstError.localizedDescription]);
-        NSError *retryError = nil;
-        DeviceProvider *replacement = createDeviceProvider(pairingFilePath(), @"10.7.0.1", &retryError);
-        if (!replacement) {
-            connectError = retryError;
-            return;
-        }
-        
-        // The old provider is not freed: running debug sessions may still use it.
+        if (self.sharedProvider != provider) return;
+        DeviceProvider *replacement = createDeviceProvider(pairingFilePath(), @"10.7.0.1", NULL);
+        if (!replacement) return;
         self.sharedProvider = replacement;
-        connected = connectDebugSessionOnProvider(replacement, session, &retryError);
-        connectError = retryError;
+        self.didEnsureDDIMounted = NO;
+        releaseDeviceProvider(provider);
     });
-    
-    if (!connected && error) *error = connectError;
-    return connected;
 }
 
 - (void)prewarm {
-    [self getProvider:NULL];
+    releaseDeviceProvider([self getProvider:NULL]);
 }
 
 - (void)detachAllJITSessions {
-    resetJITEndpointMonitor();
     dispatch_sync(debugSessionStateQueue(), ^{
         NSMutableSet<NSNumber *> *active = activeDebugSessionPIDs();
         NSMutableSet<NSNumber *> *detachRequested = detachRequestedDebugSessionPIDs();
@@ -257,7 +236,9 @@
     
     dispatch_sync(self.providerQueue, ^{
         if (!self.sharedProvider) {
-            self.sharedProvider = createDeviceProvider(pairingFilePath(), @"10.7.0.1", &providerError);
+            self.sharedProvider = self.usesLoopbackVPN
+            ? createDeviceProvider(pairingFilePath(), @"10.7.0.1", &providerError)
+            : createLockdownDeviceProvider(pairingFilePath(), &providerError);
             self.didEnsureDDIMounted = NO;
         }
         
@@ -270,18 +251,23 @@
         }
         
         provider = self.sharedProvider;
+        if (provider) retainDeviceProvider(provider);
     });
     
     if (!provider && error) *error = providerError;
     return provider;
 }
 
+- (void)discardProvider:(DeviceProvider *)provider {
+    dispatch_sync(self.providerQueue, ^{
+        if (self.sharedProvider != provider) return;
+        self.sharedProvider = NULL;
+        releaseDeviceProvider(provider);
+    });
+}
+
 - (void)dealloc {
-    resetJITEndpointMonitor();
-    if (_sharedProvider) {
-        freeDeviceProvider(_sharedProvider);
-        _sharedProvider = NULL;
-    }
+    releaseDeviceProvider(_sharedProvider);
 }
 
 @end

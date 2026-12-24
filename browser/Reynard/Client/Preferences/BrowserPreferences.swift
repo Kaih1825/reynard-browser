@@ -51,8 +51,6 @@ final class BrowserPreferences {
             key("JITSettings", "isJITEnabled"): false,
             key("JITSettings", "isCellularDataEnabled"): false,
             
-            // Experimental
-            
             // Compatibility
             key("CompatibilitySettings", "androidUserAgentDomains"): [],
             key("CompatibilitySettings", "useAndroidUserAgent"): true,
@@ -65,6 +63,7 @@ final class BrowserPreferences {
             // Developer
             key("DeveloperSettings", "remoteDebuggingEnabled"): false,
             key("DeveloperSettings", "remoteDebuggingPort"): 6000,
+            key("DeveloperSettings", "jitWithLoopbackVPNEnabled"): false,
             
             // Browsing
             key("BrowsingSettings", "requestDesktopWebsite"): UIDevice.current.userInterfaceIdiom == .pad,
@@ -1044,6 +1043,15 @@ final class BrowserPreferences {
                 prefs.set(newValue, forSetting: "DeveloperSettings", key: "remoteDebuggingPort")
             }
         }
+        
+        static var jitWithLoopbackVPNEnabled: Bool {
+            get {
+                return prefs.bool(forSetting: "DeveloperSettings", key: "jitWithLoopbackVPNEnabled")
+            }
+            set {
+                prefs.set(newValue, forSetting: "DeveloperSettings", key: "jitWithLoopbackVPNEnabled")
+            }
+        }
     }
     
     // MARK: - Appearance
@@ -1175,6 +1183,9 @@ final class BrowserPreferences {
             }
             set {
                 prefs.set(hasPairingFile && newValue, forSetting: "JITSettings", key: "isJITEnabled")
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: .homepageSettingsDidChange, object: nil)
+                }
             }
         }
         

@@ -25,17 +25,19 @@ final class CellularDataCoordinator {
     private var heldNotifications: [Notification] = []
     private var heldSince: Date?
     private var deliver: ((Notification) -> Void)?
+    private var prepareTunnel: (() throws -> Void)?
     private let wifiMonitor = NWPathMonitor(requiredInterfaceType: .wifi)
     private let tunnelQueue = DispatchQueue(label: "com.minh-ton.Reynard.CellularDataCoordinator.TunnelQueue", qos: .userInitiated)
     
     private init() {}
     
-    func start(deliver: @escaping (Notification) -> Void) {
+    func start(prepareTunnel: @escaping () throws -> Void, deliver: @escaping (Notification) -> Void) {
         guard stage == .done, self.deliver == nil else {
             return
         }
         
         self.deliver = deliver
+        self.prepareTunnel = prepareTunnel
         stage = .idle
         
         wifiMonitor.pathUpdateHandler = { [weak self] path in
@@ -92,7 +94,7 @@ final class CellularDataCoordinator {
         tunnelQueue.async {
             var connected = true
             do {
-                try JITEnabler.shared.prepareTunnel()
+                try self.prepareTunnel?()
             } catch {
                 connected = false
             }
