@@ -41,6 +41,17 @@ private func configureUnsandboxedAppDataDirectories() {
     setenv("MOZ_LOCAL_APP_DATA", appDataDirectory.path, 1)
 }
 
+/// Temporary: Gecko's network log, to find why page loads stall. It holds visited
+/// addresses, so it stays in Caches (not shown in Files) and is capped at 40 MB.
+private func configureDiagnosticLog() {
+    guard let cachesDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+        return
+    }
+    
+    setenv("MOZ_LOG", "timestamp,sync,rotate:40,nsHttp:3,nsSocketTransport:3,nsHostResolver:3,DocumentChannel:4", 1)
+    setenv("MOZ_LOG_FILE", cachesDirectory.appendingPathComponent("gecko-net").path, 1)
+}
+
 private func configureSandboxExtension() {
     guard let documentsDirectoryURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
         return
@@ -82,6 +93,7 @@ if #unavailable(iOS 14.0),
 }
 
 configureSandboxExtension()
+configureDiagnosticLog()
 
 _ = NotificationCenter.default.addObserver(forName: Notification.Name("GeckoView.BuildMenu"), object: nil, queue: .main) { notification in
     guard let builder = notification.object as? UIMenuBuilder else { return }
