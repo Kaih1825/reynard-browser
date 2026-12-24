@@ -1188,7 +1188,6 @@ final class TabManager: NSObject {
         }
         
         guard tab.session.isOpen() else {
-            NSLog("REYNARD-DIAG browse dropped, session closed")
             return
         }
         

@@ -19,6 +19,7 @@ final class JITController {
     private var attachedPIDs: Set<Int32> = []
     private var preflightWatchdogs: [Int32: DispatchWorkItem] = [:]
     private var hasHandledFailure = false
+    private var lastReconnect = Date.distantPast
     private(set) var isJITLessModeActive = false
     private var pendingFailureAction: (() -> Void)?
     private let preflightTimeoutSeconds: Int = 5
@@ -43,6 +44,13 @@ final class JITController {
             self,
             selector: #selector(handleChildProcessNotification(_:)),
             name: .geckoRuntimeChildProcessDidStart,
+            object: nil
+        )
+        
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDebugSessionLost(_:)),
+            name: Notification.Name("ReynardJITSessionLost"),
             object: nil
         )
         
@@ -198,6 +206,46 @@ final class JITController {
                     return
                 }
                 handleJITFailure(error: nsError)
+            }
+        }
+    }
+    
+    @objc private func handleDebugSessionLost(_ notification: Notification) {
+        guard let pid = (notification.userInfo?["pid"] as? NSNumber)?.int32Value else {
+            return
+        }
+        
+        attachQueue.async {
+            // Nothing to do for a process that has exited, or after JIT was turned off.
+            guard !self.isJITLessModeActive,
+                  self.attachedPIDs.contains(pid),
+                  kill(pid, 0) == 0 || errno != ESRCH else {
+                return
+            }
+            
+            // The connection the session used may be dead, so start from a new one.
+            // Sessions lost together share it.
+            if Date().timeIntervalSince(self.lastReconnect) > 5 {
+                let replacement = JITEnabler()
+                replacement.usesLoopbackVPN = self.jitEnabler.usesLoopbackVPN
+                self.jitEnabler = replacement
+                self.lastReconnect = Date()
+            }
+            let jitEnabler = self.jitEnabler
+            self.attachWorkQueue.async { self.reattach(pid: pid, using: jitEnabler) }
+        }
+    }
+    
+    private func reattach(pid: Int32, using jitEnabler: JITEnabler) {
+        do {
+            try jitEnabler.enableJIT(forPID: pid, hasTXMSupport: hasTXMSupport())
+            NSLog("REYNARD-JIT reattached to pid %d", pid)
+        } catch {
+            // Restarting the tab processes gets them a fresh debugger; Gecko reloads the tabs.
+            NSLog("REYNARD-JIT reattach failed for pid %d: %@", pid, error.localizedDescription)
+            attachQueue.async {
+                self.attachedPIDs.removeAll()
+                KillContentProcesses()
             }
         }
     }

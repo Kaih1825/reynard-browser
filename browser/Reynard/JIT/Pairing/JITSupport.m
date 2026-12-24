@@ -318,6 +318,9 @@ void runDebugService(int32_t pid, DebugSession *session) {
         }
     }
     
+    // Read before unregistering, which forgets the request.
+    BOOL lost = !exitPacketPresent && !detachedByCommand && !shouldDetachDebugSessionPID(pid);
+    
     if (!exitPacketPresent && !detachedByCommand) {
         detachedByCommand = detachDebuggerSession(session->debugProxy, pid);
     }
@@ -325,6 +328,12 @@ void runDebugService(int32_t pid, DebugSession *session) {
     unregisterDebugSessionPID(pid);
     freeDebugSession(session);
     free(session);
+    
+    // On TXM a tab process without its debugger stalls or crashes at its next JIT allocation.
+    if (lost) {
+        NSLog(@"REYNARD-JIT debug session lost for pid %d: %@", pid, commandError.localizedDescription ?: @"unknown");
+        [NSNotificationCenter.defaultCenter postNotificationName:@"ReynardJITSessionLost" object:nil userInfo:@{@"pid": @(pid)}];
+    }
 }
 
 static DeviceProvider *createDeviceProviderForTunnel(AdapterHandle *adapter, RsdHandshakeHandle *handshake, HeartbeatClientHandle *heartbeatClient, NSError **error) {

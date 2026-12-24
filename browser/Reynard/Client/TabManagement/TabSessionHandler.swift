@@ -77,7 +77,6 @@ final class TabSessionHandler {
         tabManager.notifyUpdate(for: tab, reason: .loading)
         
         sessionManager.updateSettings(of: tab.session, for: url, tabID: tab.id)
-        NSLog("REYNARD-DIAG load sent, session open %d", tab.session.isOpen() ? 1 : 0)
         tab.session.load(url)
     }
     
@@ -241,12 +240,10 @@ extension TabSessionHandler: ContentDelegate {
     }
     
     func onCrash(session: GeckoSession) {
-        NSLog("REYNARD-DIAG content process crashed")
         tabManager.handleSessionTermination(session, recoverAutomatically: false)
     }
     
     func onKill(session: GeckoSession) {
-        NSLog("REYNARD-DIAG content process killed")
         tabManager.handleSessionTermination(session, recoverAutomatically: true)
     }
     
@@ -495,7 +492,6 @@ extension TabSessionHandler: ProgressDelegate {
     }
     
     func onPageStart(session: GeckoSession, url: String) {
-        NSLog("REYNARD-DIAG page start")
         guard let tab = currentTab(for: session) else {
             return
         }
@@ -535,7 +531,6 @@ extension TabSessionHandler: ProgressDelegate {
     }
     
     func onPageStop(session: GeckoSession, success: Bool) {
-        NSLog("REYNARD-DIAG page stop, success %d", success ? 1 : 0)
         guard let tab = currentTab(for: session) else {
             return
         }
