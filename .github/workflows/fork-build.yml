@@ -5,6 +5,15 @@ name: Fork build (SideStore)
 # release, whose source.json SideStore reads for updates.
 on:
   workflow_dispatch:
+    inputs:
+      gecko_run_id:
+        description: Reuse the engine cached by this run instead of compiling Gecko
+        default: ''
+        type: string
+      build_number:
+        description: Build number to publish (default is the run number)
+        default: ''
+        type: string
   push:
     branches: [sidestore-build]
 
@@ -12,12 +21,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: fork-build
+  # A repackaging run does not cancel a full build.
+  group: fork-build${{ inputs.gecko_run_id && '-repackage' || '' }}
   cancel-in-progress: true
 
 jobs:
   gecko-1:
     name: Build Gecko (1/3)
+    if: ${{ !inputs.gecko_run_id }}
     uses: ./.github/workflows/build-gecko.yml
     with:
       checkout_ref: ${{ github.sha }}
@@ -79,7 +90,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/gecko-dist.tar
-          key: gecko-dist-${{ github.run_id }}-standard
+          key: gecko-dist-${{ inputs.gecko_run_id || github.run_id }}-standard
           fail-on-cache-miss: true
 
       - name: Extract Gecko dist
@@ -90,7 +101,7 @@ jobs:
 
       - name: Build Reynard.ipa
         env:
-          REYNARD_BUILD: ${{ github.run_number }}
+          REYNARD_BUILD: ${{ inputs.build_number || github.run_number }}
         run: |
           ./tools/release/build-app.sh --no-signing
           ./tools/release/create-ipa.sh
@@ -107,8 +118,9 @@ jobs:
       - name: Publish SideStore source
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
         run: |
-          python3 tools/ci/source.py dist/Reynard.ipa "$GITHUB_RUN_NUMBER" dist/source.json
+          python3 tools/ci/source.py dist/Reynard.ipa "$BUILD_NUMBER" dist/source.json
           gh release view sidestore >/dev/null 2>&1 ||
             gh release create sidestore --target "$GITHUB_SHA" --title "SideStore builds" --notes "Latest cloud build."
           gh release upload sidestore dist/Reynard.ipa dist/source.json --clobber
