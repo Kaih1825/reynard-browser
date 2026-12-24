@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000..e150649596
 --- /dev/null
 +++ b/hal/uikit/UIKitVibration.mm
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,85 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -11,6 +11,7 @@ index 0000000000..e150649596
 +/* navigator.vibrate() on iOS, through Core Haptics. Built without ARC. */
 +
 +#include "Hal.h"
++#include "nsObjCExceptions.h"
 +
 +#import <CoreHaptics/CoreHaptics.h>
 +
@@ -23,7 +24,11 @@ index 0000000000..e150649596
 +static id<CHHapticPatternPlayer> sPlayer = nil;
 +
 +static void StopPlayer() {
++  // Core Haptics raises, rather than returning an error, when the engine has
++  // already shut itself down. Uncaught, that aborts the whole app.
++  NS_OBJC_BEGIN_TRY_IGNORE_BLOCK
 +  [sPlayer stopAtTime:CHHapticTimeImmediate error:nil];
++  NS_OBJC_END_TRY_IGNORE_BLOCK
 +  [sPlayer release];
 +  sPlayer = nil;
 +}
@@ -73,9 +78,11 @@ index 0000000000..e150649596
 +  if (!hapticPattern) {
 +    return;
 +  }
++  NS_OBJC_BEGIN_TRY_IGNORE_BLOCK
 +  sPlayer = [[sEngine createPlayerWithPattern:hapticPattern error:nil] retain];
-+  [hapticPattern release];
 +  [sPlayer startAtTime:CHHapticTimeImmediate error:nil];
++  NS_OBJC_END_TRY_IGNORE_BLOCK
++  [hapticPattern release];
 +}
 +
 +void CancelVibrate(hal::WindowIdentifier&&) { StopPlayer(); }
