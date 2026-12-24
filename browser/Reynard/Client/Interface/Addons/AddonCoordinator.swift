@@ -356,12 +356,18 @@ final class AddonCoordinator: NSObject, AddonEmbedderDelegate {
         
         let isImportingAddon = AddonImporter.importingAddonIDs.contains(addon.id)
         let createTab: () -> Void = { [weak self] in
-            self?.createAddonTab(
+            guard let self else {
+                return
+            }
+            let tab = self.createAddonTab(
                 selecting: details.active ?? true,
                 url: details.url,
                 windowId: newSessionID,
                 at: details.index
             )
+            if details.active == false {
+                self.sessionManager.keepAwake(tab.session)
+            }
         }
         
         if isImportingAddon || delegate?.dismissAddonModal(self, completion: createTab) != true {

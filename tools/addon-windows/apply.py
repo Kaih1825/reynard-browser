@@ -36,6 +36,13 @@ text, count = re.subn(r'"unsupported": true,(\s*"type": "boolean",\s*"optional":
 assert count == 1 or '"Adds or removes the tab from the current selection."' in text
 tabs.write_text(text)
 
+# Tampermonkey passes `openerTabId` to tabs.create (its Dashboard and script
+# install pages), and the whole call is rejected. Accept it; it is ignored.
+text = tabs.read_text()
+text = re.sub(r'("openerTabId": \{\s*)"unsupported": true,\s*(?="type": "integer",\s*"minimum": 0,\s*"optional": true,\s*"description": "The ID of the tab that opened this tab\. If specified)', r'\1', text)
+assert not re.search(r'"openerTabId": \{\s*"unsupported": true,[^}]*If specified', text)
+tabs.write_text(text)
+
 # Bitwarden registers its passkey scripts again on every sign-in without removing
 # the previous ones, and each copy answers the page: one request then opens several
 # windows that cancel each other. Keep one of identical registrations.

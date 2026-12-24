@@ -24,6 +24,7 @@ final class SessionManager {
     let trackingProtection: TrackingProtectionManager
     
     private var sessionsRequestedActive: [ObjectIdentifier: GeckoSession] = [:]
+    private let awakeSessions = NSHashTable<GeckoSession>.weakObjects()
     private var formDataPriorityTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
     private var pageBackgroundColors: [ObjectIdentifier: UIColor] = [:]
     private var isApplicationForeground = true
@@ -113,13 +114,25 @@ final class SessionManager {
         session.setFocused(true)
     }
     
+    /// Tabs an add-on opens in the background have to keep running: an inactive
+    /// session is frozen on iOS, and scripts that fetch through such a tab time out.
+    func keepAwake(_ session: GeckoSession) {
+        guard session.isOpen() else {
+            return
+        }
+        awakeSessions.add(session)
+        session.setActive(isApplicationForeground)
+    }
+    
     func deactivate(_ session: GeckoSession) {
         let wasActive = sessionsRequestedActive.removeValue(forKey: ObjectIdentifier(session)) != nil
         guard session.isOpen() else {
             return
         }
         session.setFocused(false)
-        session.setActive(false)
+        if !awakeSessions.contains(session) {
+            session.setActive(false)
+        }
         
         if wasActive {
             prioritizeIfContainsFormData(session)
@@ -188,6 +201,9 @@ final class SessionManager {
         }
         isApplicationForeground = isForeground
         for session in sessionsRequestedActive.values {
+            session.setActive(isForeground)
+        }
+        for session in awakeSessions.allObjects where session.isOpen() {
             session.setActive(isForeground)
         }
     }
