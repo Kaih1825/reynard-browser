@@ -239,17 +239,26 @@ extension TabSessionHandler: ContentDelegate {
         )
     }
     
+    private func diagTab(_ session: GeckoSession) -> String {
+        currentTab(for: session).map { String($0.id.uuidString.prefix(4)) } ?? "?"
+    }
+    
     func onCrash(session: GeckoSession) {
+        diagLog("tab \(diagTab(session)) content process crashed")
         tabManager.handleSessionTermination(session, recoverAutomatically: false)
     }
     
     func onKill(session: GeckoSession) {
+        diagLog("tab \(diagTab(session)) content process killed")
         tabManager.handleSessionTermination(session, recoverAutomatically: true)
     }
     
-    func onFirstComposite(session: GeckoSession) {}
+    func onFirstComposite(session: GeckoSession) {
+        diagLog("tab \(diagTab(session)) first composite")
+    }
     
     func onFirstContentfulPaint(session: GeckoSession) {
+        diagLog("tab \(diagTab(session)) first contentful paint")
         guard let tab = currentTab(for: session) else {
             return
         }
@@ -258,7 +267,9 @@ extension TabSessionHandler: ContentDelegate {
         tabManager.notifyUpdate(for: tab, reason: .firstContentfulPaint)
     }
     
-    func onPaintStatusReset(session: GeckoSession) {}
+    func onPaintStatusReset(session: GeckoSession) {
+        diagLog("tab \(diagTab(session)) paint status reset")
+    }
     
     func onPageBackgroundColorChange(session: GeckoSession, color: UIColor) {
         sessionManager.setPageBackgroundColor(color, for: session)
@@ -492,6 +503,7 @@ extension TabSessionHandler: ProgressDelegate {
     }
     
     func onPageStart(session: GeckoSession, url: String) {
+        diagLog("tab \(diagTab(session)) page start")
         guard let tab = currentTab(for: session) else {
             return
         }
@@ -531,6 +543,7 @@ extension TabSessionHandler: ProgressDelegate {
     }
     
     func onPageStop(session: GeckoSession, success: Bool) {
+        diagLog("tab \(diagTab(session)) page stop success=\(success)")
         guard let tab = currentTab(for: session) else {
             return
         }
@@ -550,6 +563,7 @@ extension TabSessionHandler: ProgressDelegate {
     }
     
     func onProgressChange(session: GeckoSession, progress: Int) {
+        diagLog("tab \(diagTab(session)) progress \(progress)")
         guard let tab = currentTab(for: session) else {
             return
         }

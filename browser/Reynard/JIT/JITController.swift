@@ -8,6 +8,13 @@
 import Foundation
 import Darwin
 import UIKit
+import os.log
+
+/// Diagnostic lines that stay readable in the device log. NSLog arguments show
+/// up as <private> there. Never pass URLs or page contents.
+func diagLog(_ message: String) {
+    os_log("REYNARD-DIAG %{public}@", log: .default, type: .default, message as NSString)
+}
 
 final class JITController {
     static let shared = JITController()
@@ -27,6 +34,8 @@ final class JITController {
     private var pendingFailureAction: (() -> Void)?
     private let preflightTimeoutSeconds: Int = 5
     private let failurePresentationRetryLimit = 12
+    
+    private let firstAttachDelays: [TimeInterval] = [1, 3]
     
     private init() {}
     
@@ -56,6 +65,17 @@ final class JITController {
             name: Notification.Name("ReynardJITSessionLost"),
             object: nil
         )
+        
+        for name in [UIApplication.didEnterBackgroundNotification,
+                     UIApplication.willEnterForegroundNotification,
+                     UIApplication.didBecomeActiveNotification] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(logApplicationState(_:)),
+                name: name,
+                object: nil
+            )
+        }
         
         guard usePtraceJIT() || !isDDIMissing() else {
             hasHandledFailure = true
@@ -181,6 +201,7 @@ final class JITController {
             return
         }
         
+        diagLog("tab process \(pid) started, attaching")
         attachQueue.async {
             if self.attachedPIDs.contains(pid) {
                 return
@@ -192,17 +213,28 @@ final class JITController {
         }
     }
     
-    private func attachToProcess(pid: Int32, using jitEnabler: JITEnabler) {
+    private func attachToProcess(pid: Int32, using jitEnabler: JITEnabler, attempt: Int = 0) {
+        let started = Date()
         do {
             try jitEnabler.enableJIT(forPID: pid, hasTXMSupport: hasTXMSupport())
+            diagLog("attach ok pid \(pid) attempt \(attempt + 1) took \(Self.milliseconds(since: started))ms")
             attachQueue.sync {
                 cancelPreflightWatchdog(for: pid)
                 ReportJITStatusForChild(pid, !isJITLessModeActive, newJITRuntimeInfo())
             }
         } catch {
             let nsError = error as NSError
+            diagLog("attach failed pid \(pid) attempt \(attempt + 1) took \(Self.milliseconds(since: started))ms code \(nsError.code): \(nsError.localizedDescription)")
             attachQueue.sync {
                 cancelPreflightWatchdog(for: pid)
+                
+                if attachedPIDs.contains(pid), !isJITLessModeActive, !hasHandledFailure,
+                   attempt < firstAttachDelays.count,
+                   kill(pid, 0) == 0 || errno != ESRCH {
+                    retryFirstAttach(pid: pid, after: jitEnabler, attempt: attempt)
+                    return
+                }
+                
                 ReportJITStatusForChild(pid, false, newJITRuntimeInfo())
                 
                 guard attachedPIDs.contains(pid) else {
@@ -210,6 +242,44 @@ final class JITController {
                 }
                 handleJITFailure(error: nsError)
             }
+        }
+    }
+    
+    // Runs on attachQueue. One failure used to turn JIT off for the whole launch,
+    // though a new connection usually works.
+    private func retryFirstAttach(pid: Int32, after failed: JITEnabler, attempt: Int) {
+        attachQueue.asyncAfter(deadline: .now() + firstAttachDelays[attempt]) {
+            guard self.attachedPIDs.contains(pid), !self.isJITLessModeActive else {
+                return
+            }
+            if self.jitEnabler === failed {
+                self.replaceJITEnabler()
+            }
+            self.schedulePreflightWatchdog(for: pid)
+            let jitEnabler = self.jitEnabler
+            self.attachWorkQueue.async { self.attachToProcess(pid: pid, using: jitEnabler, attempt: attempt + 1) }
+        }
+    }
+    
+    // Runs on attachQueue.
+    private func replaceJITEnabler() {
+        let replacement = JITEnabler()
+        replacement.usesLoopbackVPN = jitEnabler.usesLoopbackVPN
+        jitEnabler = replacement
+        lastReconnect = Date()
+    }
+    
+    private static func milliseconds(since date: Date) -> Int {
+        Int(Date().timeIntervalSince(date) * 1000)
+    }
+    
+    @objc private func logApplicationState(_ notification: Notification) {
+        let name = notification.name.rawValue
+        attachQueue.async {
+            let pids = self.attachedPIDs.sorted().map { pid in
+                "\(pid)\(kill(pid, 0) != 0 && errno == ESRCH ? "(gone)" : "")"
+            }
+            diagLog("\(name) jitless=\(self.isJITLessModeActive) tracked pids \(pids.joined(separator: ","))")
         }
     }
     
@@ -244,7 +314,7 @@ final class JITController {
         // About half a minute of refusals. Restarting the tab processes gets them
         // a fresh debugger; Gecko reloads the tabs.
         guard count < 10 else {
-            NSLog("REYNARD-JIT giving up on pid %d", pid)
+            diagLog("giving up on pid \(pid), restarting tab processes")
             reattachCounts[pid] = nil
             attachedPIDs.removeAll()
             KillContentProcesses()
@@ -267,10 +337,7 @@ final class JITController {
             // The connection the session used may be dead, so start from a new one.
             // Sessions lost together share it.
             if Date().timeIntervalSince(self.lastReconnect) > 5 {
-                let replacement = JITEnabler()
-                replacement.usesLoopbackVPN = self.jitEnabler.usesLoopbackVPN
-                self.jitEnabler = replacement
-                self.lastReconnect = Date()
+                self.replaceJITEnabler()
             }
             let jitEnabler = self.jitEnabler
             self.attachWorkQueue.async { self.reattach(pid: pid, using: jitEnabler) }
@@ -280,9 +347,9 @@ final class JITController {
     private func reattach(pid: Int32, using jitEnabler: JITEnabler) {
         do {
             try jitEnabler.enableJIT(forPID: pid, hasTXMSupport: hasTXMSupport())
-            NSLog("REYNARD-JIT reattached to pid %d", pid)
+            diagLog("reattached to pid \(pid)")
         } catch {
-            NSLog("REYNARD-JIT reattach failed for pid %d: %@", pid, error.localizedDescription)
+            diagLog("reattach failed pid \(pid): \(error.localizedDescription)")
             attachQueue.async { self.scheduleReattach(pid: pid) }
         }
     }
@@ -298,6 +365,7 @@ final class JITController {
                 return
             }
             
+            diagLog("attach timed out pid \(pid)")
             ReportJITStatusForChild(pid, false, newJITRuntimeInfo())
             self.handleJITFailure(error: NSError(domain: "Reynard.JIT", code: Int(ETIMEDOUT), userInfo: nil))
         }

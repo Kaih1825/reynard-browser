@@ -5,6 +5,7 @@
 //  Created by Minh Ton on 11/3/2026.
 //
 
+#import <os/log.h>
 #import "JITSupport.h"
 #import "JITErrors.h"
 #import "JITUtils.h"
@@ -252,6 +253,8 @@ void runDebugService(int32_t pid, DebugSession *session) {
     if (!session) return;
     
     registerDebugSessionPID(pid);
+    os_log(OS_LOG_DEFAULT, "REYNARD-DIAG debug loop start pid %d", pid);
+    NSUInteger preparedRegions = 0;
     
     NSError *commandError = nil;
     BOOL exitPacketPresent = NO;
@@ -313,7 +316,11 @@ void runDebugService(int32_t pid, DebugSession *session) {
             if (!writeRegisterValue(session->debugProxy, @"20", pc + 4, threadID, &commandError)) break;
             if (x16 != 1 || x0 == 0) continue;
             
+            CFAbsoluteTime prepareStarted = CFAbsoluteTimeGetCurrent();
             if (!prepareMemoryRegion(session->debugProxy, x0, x1, &commandError)) break;
+            CFAbsoluteTime prepareSeconds = CFAbsoluteTimeGetCurrent() - prepareStarted;
+            preparedRegions++;
+            if (prepareSeconds > 0.5) os_log(OS_LOG_DEFAULT, "REYNARD-DIAG slow region pid %d size %llu took %.1fs", pid, x1, prepareSeconds);
             if (!writeRegisterValue(session->debugProxy, @"00", x0, threadID, &commandError)) break;
         }
     }
@@ -325,13 +332,14 @@ void runDebugService(int32_t pid, DebugSession *session) {
         detachedByCommand = detachDebuggerSession(session->debugProxy, pid);
     }
     
+    os_log(OS_LOG_DEFAULT, "REYNARD-DIAG debug loop end pid %d lost %d exited %d regions %lu: %{public}s", pid, lost, exitPacketPresent, (unsigned long)preparedRegions, (commandError.localizedDescription ?: @"-").UTF8String);
+    
     unregisterDebugSessionPID(pid);
     freeDebugSession(session);
     free(session);
     
     // On TXM a tab process without its debugger stalls or crashes at its next JIT allocation.
     if (lost) {
-        NSLog(@"REYNARD-JIT debug session lost for pid %d: %@", pid, commandError.localizedDescription ?: @"unknown");
         [NSNotificationCenter.defaultCenter postNotificationName:@"ReynardJITSessionLost" object:nil userInfo:@{@"pid": @(pid)}];
     }
 }

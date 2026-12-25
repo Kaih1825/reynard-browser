@@ -783,6 +783,9 @@ final class TabManager: NSObject {
         
         let previousTab = selectedTab
         let previousTabInMode = selectedTabMode == tab.mode ? previousTab : nil
+        let started = Date()
+        diagLog("select tab \(tab.id.uuidString.prefix(4)) state \(tab.state.loadingState)")
+        defer { diagLog("select tab \(tab.id.uuidString.prefix(4)) done in \(Int(Date().timeIntervalSince(started) * 1000))ms") }
         deactivateSelectedSession(for: tab)
         
         selectedTabMode = tab.mode
