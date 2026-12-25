@@ -14,6 +14,44 @@ import os.log
 /// up as <private> there. Never pass URLs or page contents.
 func diagLog(_ message: String) {
     os_log("REYNARD-DIAG %{public}@", log: .default, type: .default, message as NSString)
+    DiagFile.shared.append(message)
+}
+
+/// Keeps the same lines in Library/diag.log, so a stall can be read afterwards
+/// without having recorded the device log while it happened.
+private final class DiagFile {
+    static let shared = DiagFile()
+    
+    private let queue = DispatchQueue(label: "com.minh-ton.Reynard.DiagFile", qos: .utility)
+    private let sizeLimit: UInt64 = 1_000_000
+    private let url = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("diag.log")
+    private let formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MM-dd HH:mm:ss.SSS"
+        return formatter
+    }()
+    
+    func append(_ message: String) {
+        let date = Date()
+        queue.async { [self] in
+            let data = Data("\(formatter.string(from: date)) \(message)\n".utf8)
+            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64) ?? nil
+            if let size, size > sizeLimit {
+                let old = url.deletingLastPathComponent().appendingPathComponent("diag.old.log")
+                try? FileManager.default.removeItem(at: old)
+                try? FileManager.default.moveItem(at: url, to: old)
+            }
+            if let handle = try? FileHandle(forWritingTo: url) {
+                defer { handle.closeFile() }
+                handle.seekToEndOfFile()
+                handle.write(data)
+            } else {
+                try? data.write(to: url)
+            }
+        }
+    }
 }
 
 final class JITController {
@@ -36,6 +74,9 @@ final class JITController {
     private let failurePresentationRetryLimit = 12
     
     private let firstAttachDelays: [TimeInterval] = [1, 3]
+    
+    private var watchedPIDs: [Int32: String] = [:]
+    private var exitWatcher: DispatchSourceTimer?
     
     private init() {}
     
@@ -273,6 +314,33 @@ final class JITController {
         Int(Date().timeIntervalSince(date) * 1000)
     }
     
+    // Nothing tells the app when a child process ends, so look once a second.
+    // Runs on watchdogQueue.
+    private func watchForExit(pid: Int32, processType: String) {
+        watchedPIDs[pid] = processType
+        guard exitWatcher == nil else {
+            return
+        }
+        
+        let timer = DispatchSource.makeTimerSource(queue: watchdogQueue)
+        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.setEventHandler { [weak self] in
+            guard let self else {
+                return
+            }
+            for (pid, type) in self.watchedPIDs where kill(pid, 0) != 0 && errno == ESRCH {
+                diagLog("process \(pid) (\(type)) exited")
+                self.watchedPIDs[pid] = nil
+            }
+            if self.watchedPIDs.isEmpty {
+                self.exitWatcher?.cancel()
+                self.exitWatcher = nil
+            }
+        }
+        exitWatcher = timer
+        timer.resume()
+    }
+    
     @objc private func logApplicationState(_ notification: Notification) {
         let name = notification.name.rawValue
         attachQueue.async {
@@ -296,6 +364,7 @@ final class JITController {
                 return
             }
             
+            diagLog("debugger lost pid \(pid)")
             self.scheduleReattach(pid: pid)
         }
     }
@@ -538,6 +607,10 @@ final class JITController {
             return
         }
         
-        childProcessDidStart(pid: pidNumber.int32Value, processType: processType)
+        let pid = pidNumber.int32Value
+        // Sent once the child has answered the bootstrap message.
+        diagLog("process \(pid) (\(processType)) ready")
+        watchdogQueue.async { self.watchForExit(pid: pid, processType: processType) }
+        childProcessDidStart(pid: pid, processType: processType)
     }
 }

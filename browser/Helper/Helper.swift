@@ -7,6 +7,11 @@
 
 import GeckoView
 import Foundation
+import os.log
+
+private func helperLog(_ step: String) {
+    os_log("REYNARD-DIAG helper %d %{public}@", log: .default, type: .default, getpid(), step as NSString)
+}
 
 @objc private protocol BootstrapPing {
     func ping()
@@ -53,7 +58,9 @@ private final class ProcessBootstrap {
         }
         
         self.connection = connection
+        helperLog("connected, starting Gecko")
         GeckoRuntime.childMain(xpcConnection: xpcConnection, process: process)
+        helperLog("Gecko started")
         (connection.remoteObjectProxyWithErrorHandler({ _ in }) as? BootstrapPing)?.ping()
     }
 }
@@ -64,10 +71,12 @@ open class BrowserHelper: NSObject, GeckoProcessExtension, NSExtensionRequestHan
     }
     
     open func beginRequest(with context: NSExtensionContext) {
+        helperLog("launched")
         Task { @MainActor in
             do {
                 try ProcessBootstrap.start(context: context, process: self)
             } catch {
+                helperLog("failed to start: \(error.localizedDescription)")
                 context.cancelRequest(withError: error)
             }
         }
