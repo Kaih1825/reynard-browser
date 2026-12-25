@@ -12,6 +12,7 @@
 #import "Utils.h"
 #include <sys/stat.h>
 #include <errno.h>
+#import <os/log.h>
 
 @interface JITEnabler ()
 
@@ -165,6 +166,14 @@
         }
         
         logger([NSString stringWithFormat:@"Attach response for pid %d: %@", pid, attachResponse.length > 0 ? @"<stop packet>" : @"<no response>"]);
+        
+        // debugserver reports a refused attach as an error packet, not as a failed send.
+        if ([attachResponse hasPrefix:@"E"]) {
+            os_log(OS_LOG_DEFAULT, "REYNARD-JIT vAttach refused for pid %d: %{public}s", pid, attachResponse.UTF8String);
+            if (error) *error = MakeError(AttachDebugProxyFailed);
+            freeDebugSession(&session);
+            return NO;
+        }
         
         if (hasTXMSupport) {
             DebugSession *persistentSession = malloc(sizeof(*persistentSession));

@@ -20,6 +20,9 @@ final class JITController {
     private var preflightWatchdogs: [Int32: DispatchWorkItem] = [:]
     private var hasHandledFailure = false
     private var lastReconnect = Date.distantPast
+    private var reattachCounts: [Int32: Int] = [:]
+    private var lastReattach: [Int32: Date] = [:]
+    private var pendingReattachPIDs: Set<Int32> = []
     private(set) var isJITLessModeActive = false
     private var pendingFailureAction: (() -> Void)?
     private let preflightTimeoutSeconds: Int = 5
@@ -223,6 +226,44 @@ final class JITController {
                 return
             }
             
+            self.scheduleReattach(pid: pid)
+        }
+    }
+    
+    // Runs on attachQueue.
+    private func scheduleReattach(pid: Int32) {
+        guard !pendingReattachPIDs.contains(pid) else {
+            return
+        }
+        
+        if Date().timeIntervalSince(lastReattach[pid] ?? .distantPast) > 60 {
+            reattachCounts[pid] = 0
+        }
+        let count = reattachCounts[pid] ?? 0
+        
+        // About half a minute of refusals. Restarting the tab processes gets them
+        // a fresh debugger; Gecko reloads the tabs.
+        guard count < 10 else {
+            NSLog("REYNARD-JIT giving up on pid %d", pid)
+            reattachCounts[pid] = nil
+            attachedPIDs.removeAll()
+            KillContentProcesses()
+            return
+        }
+        reattachCounts[pid] = count + 1
+        pendingReattachPIDs.insert(pid)
+        
+        // The first attempt is immediate. Later ones wait, so that whatever still
+        // holds the process has time to let go.
+        attachQueue.asyncAfter(deadline: .now() + (count == 0 ? 0 : 3)) {
+            self.pendingReattachPIDs.remove(pid)
+            guard !self.isJITLessModeActive,
+                  self.attachedPIDs.contains(pid),
+                  kill(pid, 0) == 0 || errno != ESRCH else {
+                return
+            }
+            self.lastReattach[pid] = Date()
+            
             // The connection the session used may be dead, so start from a new one.
             // Sessions lost together share it.
             if Date().timeIntervalSince(self.lastReconnect) > 5 {
@@ -241,12 +282,8 @@ final class JITController {
             try jitEnabler.enableJIT(forPID: pid, hasTXMSupport: hasTXMSupport())
             NSLog("REYNARD-JIT reattached to pid %d", pid)
         } catch {
-            // Restarting the tab processes gets them a fresh debugger; Gecko reloads the tabs.
             NSLog("REYNARD-JIT reattach failed for pid %d: %@", pid, error.localizedDescription)
-            attachQueue.async {
-                self.attachedPIDs.removeAll()
-                KillContentProcesses()
-            }
+            attachQueue.async { self.scheduleReattach(pid: pid) }
         }
     }
     
