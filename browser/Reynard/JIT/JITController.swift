@@ -445,7 +445,7 @@ final class JITController {
     // Attaching has no timeout of its own: debugserver can leave vAttach unanswered
     // for minutes, with the tab stuck the whole time. New processes are the way out.
     private func scheduleReattachTimeout(pid: Int32, attempt: UUID) {
-        attachQueue.asyncAfter(deadline: .now() + 8) {
+        afterRunning(seconds: 8, on: attachQueue) {
             guard self.reattachesInFlight[pid] == attempt,
                   self.attachedPIDs.contains(pid),
                   !self.isJITLessModeActive else {
@@ -481,7 +481,23 @@ final class JITController {
         }
         
         preflightWatchdogs[pid] = watchdog
-        watchdogQueue.asyncAfter(deadline: .now() + .seconds(preflightTimeoutSeconds), execute: watchdog)
+        afterRunning(seconds: preflightTimeoutSeconds, on: watchdogQueue) {
+            watchdog.perform()
+        }
+    }
+    
+    // Counts only time the app spends running. A plain deadline also counts a
+    // suspension, so returning to the app timed out an attach that was about to
+    // succeed. A suspended app gets one tick on return, however long it was away.
+    private func afterRunning(seconds: Int, on queue: DispatchQueue, execute work: @escaping () -> Void) {
+        guard seconds > 0 else {
+            work()
+            return
+        }
+        
+        queue.asyncAfter(deadline: .now() + 1) {
+            self.afterRunning(seconds: seconds - 1, on: queue, execute: work)
+        }
     }
     
     private func cancelPreflightWatchdog(for pid: Int32) {
