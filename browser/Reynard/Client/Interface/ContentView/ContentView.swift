@@ -516,6 +516,7 @@ final class ContentView: UIView {
     // MARK: - Session
     
     func setTab(_ tab: Tab?, pageBackgroundColor: UIColor? = nil) {
+        resumeComposition()
         navigationGestureController.reset()
         self.session = tab?.session
         resetFocusedInputRelocation()
@@ -841,8 +842,11 @@ extension ContentView: NavigationGestureControllerDelegate {
         }
         
         compositionPausedSession = nil
-        session.resumeComposition { [weak self] in
-            self?.navigationGestureController.didRepaintAfterNavigation()
+        session.resumeComposition { [weak self, weak session] in
+            guard let self, let session, self.session === session else {
+                return
+            }
+            self.navigationGestureController.didRepaintAfterNavigation()
         }
     }
 }

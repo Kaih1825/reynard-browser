@@ -276,6 +276,8 @@ void runDebugService(int32_t pid, DebugSession *session) {
     BOOL detachedByCommand = NO;
     
     NSUInteger stops = 0, otherBreakpoints = 0, signals = 0;
+    NSUInteger stuckPCCount = 0;
+    uint64_t lastStuckPC = 0;
     NSString *lastSignal = @"-";
     CFAbsoluteTime reported = CFAbsoluteTimeGetCurrent();
     dispatch_block_t stopWatch = nil;
@@ -337,15 +339,39 @@ void runDebugService(int32_t pid, DebugSession *session) {
                 lastSignal = signal ?: @"-";
                 
                 // continue with signal
-                if (signal && !forwardSignalStop(session->debugProxy, signal, threadID, &commandError)) break;
+                if (signal) {
+                    stuckPCCount = 0;
+                    if (!forwardSignalStop(session->debugProxy, signal, threadID, &commandError)) break;
+                    continue;
+                }
+                
+                if (pc == lastStuckPC) {
+                    if (++stuckPCCount >= 50) {
+                        jitDiag([NSString stringWithFormat:@"stopping stuck debug loop pid %d at pc 0x%llx (no breakpoint/signal)", pid, pc]);
+                        break;
+                    }
+                } else {
+                    lastStuckPC = pc;
+                    stuckPCCount = 1;
+                }
                 continue;
             }
             
             uint16_t breakpointImmediate = (instruction >> 5) & 0xffff;
             if (breakpointImmediate != 0xf00d) {
                 if (otherBreakpoints++ == 0) jitDiag([NSString stringWithFormat:@"unexpected breakpoint 0x%x pid %d", breakpointImmediate, pid]);
+                if (pc == lastStuckPC) {
+                    if (++stuckPCCount >= 50) {
+                        jitDiag([NSString stringWithFormat:@"stopping stuck debug loop pid %d at unexpected brk 0x%x pc 0x%llx", pid, breakpointImmediate, pc]);
+                        break;
+                    }
+                } else {
+                    lastStuckPC = pc;
+                    stuckPCCount = 1;
+                }
                 continue;
             }
+            stuckPCCount = 0;
             
             NSString *x0Field = packetField(stopResponse, @"00");
             NSString *x1Field = packetField(stopResponse, @"01");
@@ -372,7 +398,7 @@ void runDebugService(int32_t pid, DebugSession *session) {
     // Read before unregistering, which forgets the request.
     BOOL lost = !exitPacketPresent && !detachedByCommand && !shouldDetachDebugSessionPID(pid);
     
-    if (!exitPacketPresent && !detachedByCommand) {
+    if (!exitPacketPresent && !detachedByCommand && !(commandError && isNotConnectedError(commandError))) {
         detachedByCommand = detachDebuggerSession(session->debugProxy, pid);
     }
     

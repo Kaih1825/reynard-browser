@@ -68,13 +68,16 @@ final class JITController {
     private var reattachCounts: [Int32: Int] = [:]
     private var lastReattach: [Int32: Date] = [:]
     private var pendingReattachPIDs: Set<Int32> = []
+    private var deferredReattachPIDs: Set<Int32> = []
     private var reattachesInFlight: [Int32: UUID] = [:]
+    private var isInBackground = false
     private(set) var isJITLessModeActive = false
     private var pendingFailureAction: (() -> Void)?
     private let preflightTimeoutSeconds: Int = 5
     private let failurePresentationRetryLimit = 12
     
-    private let firstAttachDelays: [TimeInterval] = [1, 3]
+    // Keep retries short enough to fit inside Gecko's 5s WaitForJITReadySignal.
+    private let firstAttachDelays: [TimeInterval] = [0.3, 0.8]
     
     private var watchedPIDs: [Int32: String] = [:]
     private var exitWatcher: DispatchSourceTimer?
@@ -142,6 +145,11 @@ final class JITController {
         attachQueue.async {
             self.cancelAllPreflightWatchdogs()
             self.attachedPIDs.removeAll()
+            self.pendingReattachPIDs.removeAll()
+            self.deferredReattachPIDs.removeAll()
+            self.reattachesInFlight.removeAll()
+            self.reattachCounts.removeAll()
+            self.lastReattach.removeAll()
             self.jitEnabler.detachAllJITSessions()
             self.jitEnabler = JITEnabler()
             self.prewarmJITEnabler()
@@ -289,6 +297,7 @@ final class JITController {
                 guard attachedPIDs.contains(pid) else {
                     return
                 }
+                attachedPIDs.remove(pid)
                 handleJITFailure(error: nsError)
             }
         }
@@ -356,6 +365,45 @@ final class JITController {
                 "\(pid)\(kill(pid, 0) != 0 && errno == ESRCH ? "(gone)" : "")"
             }
             diagLog("\(name) jitless=\(self.isJITLessModeActive) tracked pids \(pids.joined(separator: ","))")
+            
+            if name == UIApplication.didEnterBackgroundNotification.rawValue {
+                self.isInBackground = true
+            } else if name == UIApplication.willEnterForegroundNotification.rawValue
+                        || name == UIApplication.didBecomeActiveNotification.rawValue {
+                let wasBackground = self.isInBackground
+                self.isInBackground = false
+                if wasBackground {
+                    self.flushDeferredReattaches()
+                }
+            }
+        }
+    }
+    
+    // Runs on attachQueue.
+    private func flushDeferredReattaches() {
+        guard !deferredReattachPIDs.isEmpty else {
+            return
+        }
+        
+        let pids = deferredReattachPIDs.sorted()
+        deferredReattachPIDs.removeAll()
+        guard !isJITLessModeActive else {
+            return
+        }
+        
+        let livePIDs = pids.filter { pid in
+            attachedPIDs.contains(pid) && (kill(pid, 0) == 0 || errno != ESRCH)
+        }
+        guard !livePIDs.isEmpty else {
+            return
+        }
+        
+        // After backgrounding, the pre-background tunnel is almost always dead.
+        // Start fresh once for all deferred sessions instead of hitting BrokenPipe first.
+        replaceJITEnabler()
+        diagLog("resuming deferred reattach for pids \(livePIDs.map(String.init).joined(separator: ","))")
+        for pid in livePIDs {
+            scheduleReattach(pid: pid)
         }
     }
     
@@ -389,18 +437,22 @@ final class JITController {
             return
         }
         
+        // Don't start a new tunnel or send vAttach while iOS is suspending the app;
+        // wait until returning to the foreground.
+        if isInBackground {
+            deferredReattachPIDs.insert(pid)
+            return
+        }
+        
         if Date().timeIntervalSince(lastReattach[pid] ?? .distantPast) > 60 {
             reattachCounts[pid] = 0
         }
         let count = reattachCounts[pid] ?? 0
         
-        // About half a minute of refusals. Restarting the tab processes gets them
-        // a fresh debugger; Gecko reloads the tabs.
+        // About half a minute of refusals. Stop just the stuck tab process if possible,
+        // falling back to restarting all tab processes only if iOS blocks direct kill.
         guard count < 10 else {
-            diagLog("giving up on pid \(pid), restarting tab processes")
-            reattachCounts[pid] = nil
-            attachedPIDs.removeAll()
-            KillContentProcesses()
+            terminateStuckProcess(pid: pid, reason: "giving up on pid \(pid)")
             return
         }
         reattachCounts[pid] = count + 1
@@ -415,6 +467,10 @@ final class JITController {
                   kill(pid, 0) == 0 || errno != ESRCH else {
                 return
             }
+            if self.isInBackground {
+                self.deferredReattachPIDs.insert(pid)
+                return
+            }
             self.lastReattach[pid] = Date()
             
             // The connection the session used may be dead, so start from a new one.
@@ -425,13 +481,19 @@ final class JITController {
             let jitEnabler = self.jitEnabler
             let attempt = UUID()
             self.reattachesInFlight[pid] = attempt
-            self.attachWorkQueue.async { self.reattach(pid: pid, using: jitEnabler) }
+            self.attachWorkQueue.async { self.reattach(pid: pid, attempt: attempt, using: jitEnabler) }
             self.scheduleReattachTimeout(pid: pid, attempt: attempt)
         }
     }
     
-    private func reattach(pid: Int32, using jitEnabler: JITEnabler) {
-        defer { attachQueue.async { self.reattachesInFlight[pid] = nil } }
+    private func reattach(pid: Int32, attempt: UUID, using jitEnabler: JITEnabler) {
+        defer {
+            attachQueue.async {
+                if self.reattachesInFlight[pid] == attempt {
+                    self.reattachesInFlight[pid] = nil
+                }
+            }
+        }
         
         do {
             try jitEnabler.enableJIT(forPID: pid, hasTXMSupport: hasTXMSupport())
@@ -442,37 +504,82 @@ final class JITController {
         }
     }
     
-    // Attaching has no timeout of its own: debugserver can leave vAttach unanswered
-    // for minutes, with the tab stuck the whole time. New processes are the way out.
-    private func scheduleReattachTimeout(pid: Int32, attempt: UUID) {
-        afterRunning(seconds: 8, on: attachQueue) {
-            guard self.reattachesInFlight[pid] == attempt,
-                  self.attachedPIDs.contains(pid),
-                  !self.isJITLessModeActive else {
-                return
-            }
-            
-            diagLog("reattach timed out pid \(pid), restarting tab processes")
-            self.reattachesInFlight.removeAll()
-            self.attachedPIDs.removeAll()
-            self.replaceJITEnabler()
-            KillContentProcesses()
+    // Runs on attachQueue. Kills only the stuck process when possible so newly
+    // launched healthy tabs aren't dragged down with it.
+    private func terminateStuckProcess(pid: Int32, reason: String) {
+        let forgetPID = {
+            self.reattachesInFlight[pid] = nil
+            self.pendingReattachPIDs.remove(pid)
+            self.deferredReattachPIDs.remove(pid)
+            self.reattachCounts[pid] = nil
+            self.lastReattach[pid] = nil
+            self.attachedPIDs.remove(pid)
         }
+        
+        if kill(pid, 0) != 0 && errno == ESRCH {
+            diagLog("\(reason), pid already exited")
+            forgetPID()
+            return
+        }
+        
+        if kill(pid, SIGKILL) == 0 {
+            diagLog("\(reason), killed pid \(pid) only")
+            forgetPID()
+            return
+        }
+        
+        if errno == ESRCH {
+            diagLog("\(reason), pid already exited")
+            forgetPID()
+            return
+        }
+        
+        diagLog("\(reason), kill(\(pid)) failed errno \(errno), restarting tab processes")
+        reattachesInFlight.removeAll()
+        pendingReattachPIDs.removeAll()
+        deferredReattachPIDs.removeAll()
+        reattachCounts.removeAll()
+        lastReattach.removeAll()
+        attachedPIDs.removeAll()
+        replaceJITEnabler()
+        KillContentProcesses()
+    }
+    
+    // Attaching has no timeout of its own: debugserver can leave vAttach unanswered
+    // for minutes, with the tab stuck the whole time.
+    private func scheduleReattachTimeout(pid: Int32, attempt: UUID) {
+        afterForegroundRunning(
+            seconds: 8,
+            on: attachQueue,
+            isCancelled: { [weak self] in
+                guard let self else { return true }
+                return self.reattachesInFlight[pid] != attempt
+                    || !self.attachedPIDs.contains(pid)
+                    || self.isJITLessModeActive
+            },
+            execute: { [weak self] in
+                guard let self else { return }
+                self.terminateStuckProcess(pid: pid, reason: "reattach timed out pid \(pid)")
+            }
+        )
     }
     
     private func schedulePreflightWatchdog(for pid: Int32) {
         var watchdog: DispatchWorkItem?
         watchdog = DispatchWorkItem { [weak self] in
-            guard let self else {
-                return
-            }
-            
-            guard let watchdog, !watchdog.isCancelled else {
+            guard let self,
+                  let watchdog,
+                  !watchdog.isCancelled,
+                  self.preflightWatchdogs[pid] === watchdog,
+                  !self.isJITLessModeActive,
+                  self.attachedPIDs.contains(pid) else {
                 return
             }
             
             diagLog("attach timed out pid \(pid)")
-            ReportJITStatusForChild(pid, false, newJITRuntimeInfo())
+            self.preflightWatchdogs.removeValue(forKey: pid)
+            self.attachedPIDs.remove(pid)
+            ReportJITStatusForChild(pid, false, self.newJITRuntimeInfo())
             self.handleJITFailure(error: NSError(domain: "Reynard.JIT", code: Int(ETIMEDOUT), userInfo: nil))
         }
         
@@ -481,22 +588,42 @@ final class JITController {
         }
         
         preflightWatchdogs[pid] = watchdog
-        afterRunning(seconds: preflightTimeoutSeconds, on: watchdogQueue) {
-            watchdog.perform()
-        }
+        afterForegroundRunning(
+            seconds: preflightTimeoutSeconds,
+            on: attachQueue,
+            isCancelled: { [weak self] in
+                guard let self else { return true }
+                return watchdog.isCancelled || self.preflightWatchdogs[pid] !== watchdog
+            },
+            execute: {
+                watchdog.perform()
+            }
+        )
     }
     
-    // Counts only time the app spends running. A plain deadline also counts a
-    // suspension, so returning to the app timed out an attach that was about to
-    // succeed. A suspended app gets one tick on return, however long it was away.
-    private func afterRunning(seconds: Int, on queue: DispatchQueue, execute work: @escaping () -> Void) {
+    // Counts only seconds the app spends running in the foreground, and stops
+    // polling as soon as the attempt finishes. A plain deadline also counts
+    // suspension, which timed out attaches right on return from background.
+    private func afterForegroundRunning(
+        seconds: Int,
+        on queue: DispatchQueue,
+        isCancelled: @escaping () -> Bool,
+        execute work: @escaping () -> Void
+    ) {
+        guard !isCancelled() else {
+            return
+        }
         guard seconds > 0 else {
             work()
             return
         }
         
-        queue.asyncAfter(deadline: .now() + 1) {
-            self.afterRunning(seconds: seconds - 1, on: queue, execute: work)
+        queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, !isCancelled() else {
+                return
+            }
+            let remaining = self.isInBackground ? seconds : seconds - 1
+            self.afterForegroundRunning(seconds: remaining, on: queue, isCancelled: isCancelled, execute: work)
         }
     }
     

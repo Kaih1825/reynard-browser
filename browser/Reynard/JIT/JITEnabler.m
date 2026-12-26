@@ -236,6 +236,9 @@
         
         if (self.sharedProvider && !self.didEnsureDDIMounted) {
             if (!ensureDDIMounted(self.sharedProvider, &providerError)) {
+                DeviceProvider *deadProvider = self.sharedProvider;
+                self.sharedProvider = NULL;
+                releaseDeviceProvider(deadProvider);
                 provider = NULL;
                 return;
             }
