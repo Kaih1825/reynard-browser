@@ -13,6 +13,35 @@ private func helperLog(_ step: String) {
     os_log("REYNARD-DIAG helper %d %{public}@", log: .default, type: .default, getpid(), step as NSString)
 }
 
+/// Tells a stalled process that is spinning from one that is waiting: CPU time used
+/// since the last line. Every 5s for the first minute, afterwards only while busy.
+private enum CPUReport {
+    private static let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "com.minh-ton.Reynard.Helper.CPUReport"))
+    
+    private static func usedMilliseconds() -> Int {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        let user = Int(usage.ru_utime.tv_sec) * 1000 + Int(usage.ru_utime.tv_usec) / 1000
+        let system = Int(usage.ru_stime.tv_sec) * 1000 + Int(usage.ru_stime.tv_usec) / 1000
+        return user + system
+    }
+    
+    static func start() {
+        var last = usedMilliseconds()
+        var reports = 0
+        timer.schedule(deadline: .now() + 5, repeating: 5)
+        timer.setEventHandler {
+            let used = usedMilliseconds()
+            reports += 1
+            if reports <= 12 || used - last > 4000 {
+                helperLog("cpu \(used - last)ms in last 5s")
+            }
+            last = used
+        }
+        timer.resume()
+    }
+}
+
 @objc private protocol BootstrapPing {
     func ping()
 }
@@ -72,6 +101,7 @@ open class BrowserHelper: NSObject, GeckoProcessExtension, NSExtensionRequestHan
     
     open func beginRequest(with context: NSExtensionContext) {
         helperLog("launched")
+        CPUReport.start()
         Task { @MainActor in
             do {
                 try ProcessBootstrap.start(context: context, process: self)

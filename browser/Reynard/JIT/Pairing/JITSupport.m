@@ -122,6 +122,21 @@ static void startHeartbeat(DeviceProvider *provider) {
     });
 }
 
+// MARK: Diagnostics
+
+void jitDiag(NSString *message) {
+    [NSNotificationCenter.defaultCenter postNotificationName:@"ReynardJITDiag" object:nil userInfo:@{@"message": message}];
+}
+
+// Reports a step that has not come back in 3 seconds. Cancel the returned block when it does.
+dispatch_block_t jitDiagWatch(int32_t pid, NSString *step) {
+    dispatch_block_t block = dispatch_block_create(0, ^{
+        jitDiag([NSString stringWithFormat:@"still waiting on %@ pid %d after 3s", step, pid]);
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), block);
+    return block;
+}
+
 // MARK: JIT enablement on 17.4+
 
 BOOL sendDebugCommand(DebugProxyHandle *debugProxy, NSString *commandString, NSString **responseOut, NSError **error) {
@@ -260,10 +275,19 @@ void runDebugService(int32_t pid, DebugSession *session) {
     BOOL exitPacketPresent = NO;
     BOOL detachedByCommand = NO;
     
+    NSUInteger stops = 0, otherBreakpoints = 0, signals = 0;
+    NSString *lastSignal = @"-";
+    CFAbsoluteTime reported = CFAbsoluteTimeGetCurrent();
+    dispatch_block_t stopWatch = nil;
+    
     while (YES) {
         @autoreleasepool {
             NSString *stopResponse = nil;
             commandError = nil;
+            
+            // The previous stop has been dealt with; waiting for the next one is normal.
+            if (stopWatch) dispatch_block_cancel(stopWatch);
+            stopWatch = nil;
             
             if (shouldDetachDebugSessionPID(pid)) {
                 detachedByCommand = detachDebuggerSession(session->debugProxy, pid);
@@ -279,6 +303,18 @@ void runDebugService(int32_t pid, DebugSession *session) {
                 exitPacketPresent = YES;
                 logger([NSString stringWithFormat:@"Target exited for pid %d with packet %@", pid, stopResponse]);
                 break;
+            }
+            
+            // The process is stopped until this iteration ends.
+            stopWatch = jitDiagWatch(pid, @"handling a debugger stop");
+            stops++;
+            CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+            if (now - reported >= 5) {
+                if (stops > 100 || otherBreakpoints + signals > 10) {
+                    jitDiag([NSString stringWithFormat:@"debug stops pid %d: %lu in %.0fs, other breakpoints %lu, signals %lu last %@, regions %lu", pid, (unsigned long)stops, now - reported, (unsigned long)otherBreakpoints, (unsigned long)signals, lastSignal, (unsigned long)preparedRegions]);
+                }
+                stops = otherBreakpoints = signals = 0;
+                reported = now;
             }
             
             NSString *threadID = packetField(stopResponse, @"thread");
@@ -297,13 +333,19 @@ void runDebugService(int32_t pid, DebugSession *session) {
             if (instructionResponse.length == 0 || !instructionIsBreakpoint(instruction)) {
                 NSString *signal = packetSignal(stopResponse);
                 
+                signals++;
+                lastSignal = signal ?: @"-";
+                
                 // continue with signal
                 if (signal && !forwardSignalStop(session->debugProxy, signal, threadID, &commandError)) break;
                 continue;
             }
             
             uint16_t breakpointImmediate = (instruction >> 5) & 0xffff;
-            if (breakpointImmediate != 0xf00d) continue;
+            if (breakpointImmediate != 0xf00d) {
+                if (otherBreakpoints++ == 0) jitDiag([NSString stringWithFormat:@"unexpected breakpoint 0x%x pid %d", breakpointImmediate, pid]);
+                continue;
+            }
             
             NSString *x0Field = packetField(stopResponse, @"00");
             NSString *x1Field = packetField(stopResponse, @"01");
@@ -325,6 +367,8 @@ void runDebugService(int32_t pid, DebugSession *session) {
         }
     }
     
+    if (stopWatch) dispatch_block_cancel(stopWatch);
+    
     // Read before unregistering, which forgets the request.
     BOOL lost = !exitPacketPresent && !detachedByCommand && !shouldDetachDebugSessionPID(pid);
     
@@ -332,7 +376,7 @@ void runDebugService(int32_t pid, DebugSession *session) {
         detachedByCommand = detachDebuggerSession(session->debugProxy, pid);
     }
     
-    os_log(OS_LOG_DEFAULT, "REYNARD-DIAG debug loop end pid %d lost %d exited %d regions %lu: %{public}s", pid, lost, exitPacketPresent, (unsigned long)preparedRegions, (commandError.localizedDescription ?: @"-").UTF8String);
+    jitDiag([NSString stringWithFormat:@"debug loop end pid %d lost %d exited %d regions %lu: %@", pid, lost, exitPacketPresent, (unsigned long)preparedRegions, commandError.localizedDescription ?: @"-"]);
     
     unregisterDebugSessionPID(pid);
     freeDebugSession(session);

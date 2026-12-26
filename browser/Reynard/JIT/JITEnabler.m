@@ -118,12 +118,15 @@
         // Thanks StikDebug!
         // https://github.com/StephenDev0/StikDebug
         
+        dispatch_block_t watch = jitDiagWatch(pid, @"attach: tunnel");
         DeviceProvider *provider = [self getProvider:error];
+        dispatch_block_cancel(watch);
         if (!provider) return NO;
         
         DebugSession session = {0};
         IdeviceFfiError *ffiError = NULL;
         
+        watch = jitDiagWatch(pid, @"attach: debug connection");
         BOOL connected = connectDebugSession(provider, &session, NULL);
         if (!connected) {
             [self discardProvider:provider];
@@ -135,6 +138,7 @@
         }
         
         releaseDeviceProvider(provider);
+        dispatch_block_cancel(watch);
         if (!connected) return NO;
         
         ProcessControlHandle *processControl = NULL;
@@ -159,7 +163,10 @@
         NSError *commandError = nil;
         NSString *attachCommand = [NSString stringWithFormat:@"vAttach;%X", pid];
         NSString *attachResponse = nil;
-        if (!sendDebugCommand(session.debugProxy, attachCommand, &attachResponse, &commandError)) {
+        watch = jitDiagWatch(pid, @"attach: vAttach");
+        BOOL sent = sendDebugCommand(session.debugProxy, attachCommand, &attachResponse, &commandError);
+        dispatch_block_cancel(watch);
+        if (!sent) {
             if (error) *error = commandError ?: MakeError(AttachDebugProxyFailed);
             freeDebugSession(&session);
             return NO;

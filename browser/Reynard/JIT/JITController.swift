@@ -68,6 +68,7 @@ final class JITController {
     private var reattachCounts: [Int32: Int] = [:]
     private var lastReattach: [Int32: Date] = [:]
     private var pendingReattachPIDs: Set<Int32> = []
+    private var reattachesInFlight: [Int32: UUID] = [:]
     private(set) var isJITLessModeActive = false
     private var pendingFailureAction: (() -> Void)?
     private let preflightTimeoutSeconds: Int = 5
@@ -104,6 +105,13 @@ final class JITController {
             self,
             selector: #selector(handleDebugSessionLost(_:)),
             name: Notification.Name("ReynardJITSessionLost"),
+            object: nil
+        )
+        
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDiagMessage(_:)),
+            name: Notification.Name("ReynardJITDiag"),
             object: nil
         )
         
@@ -351,6 +359,12 @@ final class JITController {
         }
     }
     
+    @objc private func handleDiagMessage(_ notification: Notification) {
+        if let message = notification.userInfo?["message"] as? String {
+            diagLog(message)
+        }
+    }
+    
     @objc private func handleDebugSessionLost(_ notification: Notification) {
         guard let pid = (notification.userInfo?["pid"] as? NSNumber)?.int32Value else {
             return
@@ -409,17 +423,40 @@ final class JITController {
                 self.replaceJITEnabler()
             }
             let jitEnabler = self.jitEnabler
+            let attempt = UUID()
+            self.reattachesInFlight[pid] = attempt
             self.attachWorkQueue.async { self.reattach(pid: pid, using: jitEnabler) }
+            self.scheduleReattachTimeout(pid: pid, attempt: attempt)
         }
     }
     
     private func reattach(pid: Int32, using jitEnabler: JITEnabler) {
+        defer { attachQueue.async { self.reattachesInFlight[pid] = nil } }
+        
         do {
             try jitEnabler.enableJIT(forPID: pid, hasTXMSupport: hasTXMSupport())
             diagLog("reattached to pid \(pid)")
         } catch {
             diagLog("reattach failed pid \(pid): \(error.localizedDescription)")
             attachQueue.async { self.scheduleReattach(pid: pid) }
+        }
+    }
+    
+    // Attaching has no timeout of its own: debugserver can leave vAttach unanswered
+    // for minutes, with the tab stuck the whole time. New processes are the way out.
+    private func scheduleReattachTimeout(pid: Int32, attempt: UUID) {
+        attachQueue.asyncAfter(deadline: .now() + 8) {
+            guard self.reattachesInFlight[pid] == attempt,
+                  self.attachedPIDs.contains(pid),
+                  !self.isJITLessModeActive else {
+                return
+            }
+            
+            diagLog("reattach timed out pid \(pid), restarting tab processes")
+            self.reattachesInFlight.removeAll()
+            self.attachedPIDs.removeAll()
+            self.replaceJITEnabler()
+            KillContentProcesses()
         }
     }
     

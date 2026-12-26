@@ -33,6 +33,8 @@ DeviceProvider *_Nullable createDeviceProvider(
 BOOL ensureDDIMounted(DeviceProvider *provider,
                       NSError *_Nullable *_Nullable error);
 
+void jitDiag(NSString *message);
+dispatch_block_t jitDiagWatch(int32_t pid, NSString *step);
 BOOL sendDebugCommand(DebugProxyHandle *debugProxy, NSString *commandString,
                       NSString *_Nullable *_Nullable responseOut,
                       NSError *_Nullable *_Nullable error);
