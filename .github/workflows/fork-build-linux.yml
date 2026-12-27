@@ -9,10 +9,6 @@ on:
       - '.github/workflows/fork-build-linux.yml'
   workflow_dispatch:
     inputs:
-      gecko_run_id:
-        description: Reuse the engine cached by this run instead of compiling Gecko
-        default: '51665355310'
-        type: string
       build_number:
         description: Build number to embed (default is the run number)
         default: ''
@@ -42,18 +38,40 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Restore Gecko dist
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/gecko-dist.tar
-          key: gecko-dist-${{ inputs.gecko_run_id || '51665355310' }}-standard
-          fail-on-cache-miss: true
-
-      - name: Extract Gecko dist
+      - name: Prepare Gecko dist from sidestore release IPA
         run: |
-          echo "Start extracting gecko-dist at $(date -u +%H:%M:%S)"
-          tar -xpf "$RUNNER_TEMP/gecko-dist.tar"
-          echo "Done extracting gecko-dist at $(date -u +%H:%M:%S)"
+          set -euo pipefail
+          echo "=== Preparing Gecko dist $(date -u +%H:%M:%S) ==="
+          TMP="$RUNNER_TEMP/gecko-from-ipa"
+          mkdir -p "$TMP" engine/firefox/obj-aarch64-apple-ios/dist/bin engine/firefox/obj-aarch64-apple-ios/dist/include/GeckoView engine/firefox/toolkit/mozapps/extensions/default-theme
+          curl -sSfL -o "$TMP/Reynard.ipa" https://github.com/Kaih1825/reynard-browser/releases/download/sidestore/Reynard.ipa
+          unzip -q "$TMP/Reynard.ipa" "Payload/Reynard.app/Frameworks/*" -d "$TMP"
+          FW="$TMP/Payload/Reynard.app/Frameworks"
+          cp -fL "$FW"/XUL "$FW"/*.dylib engine/firefox/obj-aarch64-apple-ios/dist/bin/
+          rsync -a --exclude default-theme "$FW/GeckoView.framework/Frameworks/" engine/firefox/obj-aarch64-apple-ios/dist/bin/
+          cp -RfL "$FW/GeckoView.framework/Frameworks/default-theme/." engine/firefox/toolkit/mozapps/extensions/default-theme/
+          cp -f "$FW/GeckoView.framework/GeckoView" "$RUNNER_TEMP/GeckoView.real"
+          # Build the 3 bridged headers from the pinned Firefox release + repo patches.
+          REL="$(tr -d '[:space:]' < engine/release.txt)"
+          echo "Firefox release: $REL"
+          mkdir -p "$TMP/hdr/widget/uikit" "$TMP/hdr/toolkit/xre"
+          curl -sSfL -o "$TMP/hdr/widget/uikit/GeckoViewSwiftSupport.h" "https://raw.githubusercontent.com/mozilla-firefox/firefox/$REL/widget/uikit/GeckoViewSwiftSupport.h"
+          curl -sSfL -o "$TMP/hdr/toolkit/xre/IOSBootstrap.h" "https://raw.githubusercontent.com/mozilla-firefox/firefox/$REL/toolkit/xre/IOSBootstrap.h"
+          patch -d "$TMP/hdr" -p1 --no-backup-if-mismatch -i "$PWD/patches/widget/uikit/GeckoViewRuntimeSupport.h.patch"
+          patch -d "$TMP/hdr" -p1 --no-backup-if-mismatch -i "$PWD/patches/widget/uikit/GeckoViewSwiftSupport.h.patch"
+          patch -d "$TMP/hdr" -p1 --no-backup-if-mismatch -i "$PWD/patches/toolkit/xre/IOSBootstrap.h.patch"
+          cp "$TMP/hdr/widget/uikit/GeckoViewRuntimeSupport.h" \
+             "$TMP/hdr/widget/uikit/GeckoViewSwiftSupport.h" \
+             "$TMP/hdr/toolkit/xre/IOSBootstrap.h" \
+             engine/firefox/obj-aarch64-apple-ios/dist/include/GeckoView/
+          # Stub the two C++ GeckoView bridges for compilation; the real GeckoView
+          # binary from the release IPA is swapped back in after archiving.
+          MILESTONE="$(sed -n 's/^Milestone=//p' engine/firefox/obj-aarch64-apple-ios/dist/bin/platform.ini)"
+          printf '#import "GeckoRuntimeBridge.h"\n@implementation GeckoRuntimeBridge\n+ (NSString *)version { return @"%s"; }\n@end\n' "$MILESTONE" > browser/GeckoView/Runtime/GeckoRuntimeBridge.mm
+          printf '#import "WebRequestErrorBridge.h"\n@implementation WebRequestErrorBridge\n+ (NSString *)loadErrorNameForCode:(uint32_t)code errorClass:(NSInteger)errorClass { return @""; }\n@end\n' > browser/GeckoView/Support/WebRequestErrorBridge.mm
+          ls -la engine/firefox/obj-aarch64-apple-ios/dist/include/GeckoView/
+          rm -rf "$TMP"
+          echo "=== Gecko dist ready $(date -u +%H:%M:%S) ==="
 
       - name: Setup Xcode 27.3 on ARM64 Linux (iDroid) & build
         id: guest
@@ -72,11 +90,9 @@ jobs:
             if ! command -v cargo >/dev/null 2>&1; then
               echo "=== Installing Rust inside guest $(date -u +%H:%M:%S) ==="
               curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --target aarch64-apple-ios
-              export PATH="$HOME/.cargo/bin:$PATH"
-            else
-              export PATH="$HOME/.cargo/bin:$PATH"
-              rustup target add aarch64-apple-ios || true
             fi
+            export PATH="$HOME/.cargo/bin:$PATH"
+            rustup target add aarch64-apple-ios || true
             rustc --version
             cargo --version
             echo "=== build-deps.sh $(date -u +%H:%M:%S) ==="
@@ -89,9 +105,17 @@ jobs:
             ./tools/release/create-ipa.sh
             echo "=== Guest done $(date -u +%H:%M:%S) ==="
 
-      - name: Finish IPA on Linux
+      - name: Restore real GeckoView binary & finish IPA on Linux
         run: |
+          set -euo pipefail
           echo "=== finish-ipa.sh $(date -u +%H:%M:%S) ==="
+          W="$(mktemp -d)"
+          unzip -q dist/Reynard.ipa -d "$W"
+          cp -f "$RUNNER_TEMP/GeckoView.real" "$W/Payload/Reynard.app/Frameworks/GeckoView.framework/GeckoView"
+          chmod 755 "$W/Payload/Reynard.app/Frameworks/GeckoView.framework/GeckoView"
+          rm dist/Reynard.ipa
+          (cd "$W" && zip -qry "$OLDPWD/dist/Reynard.ipa" Payload)
+          rm -rf "$W"
           ./tools/ci/finish-ipa.sh dist/Reynard.ipa
           ls -lh dist/Reynard.ipa
 
@@ -119,5 +143,3 @@ jobs:
           gh release view sidestore >/dev/null 2>&1 ||
             gh release create sidestore --target "$GITHUB_SHA" --title "SideStore builds" --notes "Latest cloud build."
           gh release upload sidestore dist/Reynard.ipa dist/source.json --clobber
-
-# Trigger comparison run
