@@ -3,6 +3,10 @@ name: Fork build (ARM64 Linux / iDroid)
 # Experimental side-by-side comparison against fork-build.yml (xcode-27).
 # Uses owngoal-dev/xcodebuild-linux-action-arm64 on free ubuntu-24.04-arm runners.
 on:
+  push:
+    branches: [sidestore-build]
+    paths:
+      - '.github/workflows/fork-build-linux.yml'
   workflow_dispatch:
     inputs:
       gecko_run_id:
@@ -42,7 +46,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/gecko-dist.tar
-          key: gecko-dist-${{ inputs.gecko_run_id }}-standard
+          key: gecko-dist-${{ inputs.gecko_run_id || '51665355310' }}-standard
           fail-on-cache-miss: true
 
       - name: Extract Gecko dist

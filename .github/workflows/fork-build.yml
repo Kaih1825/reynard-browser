@@ -16,6 +16,8 @@ on:
         type: string
   push:
     branches: [sidestore-build]
+    paths-ignore:
+      - '.github/workflows/fork-build-linux.yml'
 
 permissions:
   contents: read
