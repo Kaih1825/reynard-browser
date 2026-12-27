@@ -12,6 +12,7 @@
 #import "Utils.h"
 #include <sys/stat.h>
 #include <errno.h>
+#include <signal.h>
 #import <os/log.h>
 
 @interface JITEnabler ()
@@ -118,6 +119,11 @@
         // Thanks StikDebug!
         // https://github.com/StephenDev0/StikDebug
         
+        if (kill(pid, 0) != 0 && errno == ESRCH) {
+            if (error) *error = [NSError errorWithDomain:@"Reynard.JIT" code:ESRCH userInfo:@{NSLocalizedDescriptionKey: @"Target process already exited."}];
+            return NO;
+        }
+        
         dispatch_block_t watch = jitDiagWatch(pid, @"attach: tunnel");
         DeviceProvider *provider = [self getProvider:error];
         dispatch_block_cancel(watch);
@@ -159,6 +165,12 @@
         
         NSString *noAckResponse = configureNoAckMode(session.debugProxy);
         logger([NSString stringWithFormat:@"QStartNoAckMode result for pid %d: %@", pid, noAckResponse ?: @"<no response>"]);
+        
+        if (kill(pid, 0) != 0 && errno == ESRCH) {
+            if (error) *error = [NSError errorWithDomain:@"Reynard.JIT" code:ESRCH userInfo:@{NSLocalizedDescriptionKey: @"Target process already exited."}];
+            freeDebugSession(&session);
+            return NO;
+        }
         
         NSError *commandError = nil;
         NSString *attachCommand = [NSString stringWithFormat:@"vAttach;%X", pid];

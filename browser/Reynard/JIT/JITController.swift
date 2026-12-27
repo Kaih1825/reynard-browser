@@ -71,6 +71,7 @@ final class JITController {
     private var deferredReattachPIDs: Set<Int32> = []
     private var reattachesInFlight: [Int32: UUID] = [:]
     private var isInBackground = false
+    private var lastBackgroundedAt: Date?
     private(set) var isJITLessModeActive = false
     private var pendingFailureAction: (() -> Void)?
     private let preflightTimeoutSeconds: Int = 5
@@ -286,6 +287,7 @@ final class JITController {
                 cancelPreflightWatchdog(for: pid)
                 
                 if attachedPIDs.contains(pid), !isJITLessModeActive, !hasHandledFailure,
+                   nsError.code != Int(ESRCH),
                    attempt < firstAttachDelays.count,
                    kill(pid, 0) == 0 || errno != ESRCH {
                     retryFirstAttach(pid: pid, after: jitEnabler, attempt: attempt)
@@ -298,6 +300,14 @@ final class JITController {
                     return
                 }
                 attachedPIDs.remove(pid)
+                if nsError.code == Int(ESRCH) || (kill(pid, 0) != 0 && errno == ESRCH) {
+                    diagLog("attach skipped pid \(pid): process exited")
+                    return
+                }
+                if isInBackground {
+                    diagLog("attach failed in background pid \(pid); not disabling JIT app-wide")
+                    return
+                }
                 handleJITFailure(error: nsError)
             }
         }
@@ -368,19 +378,22 @@ final class JITController {
             
             if name == UIApplication.didEnterBackgroundNotification.rawValue {
                 self.isInBackground = true
+                self.lastBackgroundedAt = Date()
             } else if name == UIApplication.willEnterForegroundNotification.rawValue
                         || name == UIApplication.didBecomeActiveNotification.rawValue {
                 let wasBackground = self.isInBackground
                 self.isInBackground = false
                 if wasBackground {
-                    self.flushDeferredReattaches()
+                    let awayDuration = self.lastBackgroundedAt.map { Date().timeIntervalSince($0) }
+                    self.lastBackgroundedAt = nil
+                    self.flushDeferredReattaches(awayDuration: awayDuration)
                 }
             }
         }
     }
     
     // Runs on attachQueue.
-    private func flushDeferredReattaches() {
+    private func flushDeferredReattaches(awayDuration: TimeInterval?) {
         guard !deferredReattachPIDs.isEmpty else {
             return
         }
@@ -398,12 +411,36 @@ final class JITController {
             return
         }
         
-        // After backgrounding, the pre-background tunnel is almost always dead.
-        // Start fresh once for all deferred sessions instead of hitting BrokenPipe first.
-        replaceJITEnabler()
-        diagLog("resuming deferred reattach for pids \(livePIDs.map(String.init).joined(separator: ","))")
-        for pid in livePIDs {
-            scheduleReattach(pid: pid)
+        // After a brief trip to the background, debugserver may still be releasing the
+        // dropped session; give it a moment before reattaching.
+        let delay: TimeInterval = (awayDuration ?? .infinity) < 60 ? 0.5 : 0
+        diagLog("resuming deferred reattach in \(Int(delay * 1000))ms for pids \(livePIDs.map(String.init).joined(separator: ","))")
+        
+        let begin = { [weak self] in
+            guard let self, !self.isJITLessModeActive, !self.isInBackground else {
+                if let self, self.isInBackground {
+                    self.deferredReattachPIDs.formUnion(livePIDs)
+                }
+                return
+            }
+            let stillLive = livePIDs.filter { pid in
+                self.attachedPIDs.contains(pid) && (kill(pid, 0) == 0 || errno != ESRCH)
+            }
+            guard !stillLive.isEmpty else {
+                return
+            }
+            // After backgrounding, the pre-background tunnel is almost always dead.
+            // Start fresh once for all deferred sessions instead of hitting BrokenPipe first.
+            self.replaceJITEnabler()
+            for pid in stillLive {
+                self.scheduleReattach(pid: pid)
+            }
+        }
+        
+        if delay > 0 {
+            attachQueue.asyncAfter(deadline: .now() + delay, execute: begin)
+        } else {
+            begin()
         }
     }
     
@@ -499,6 +536,18 @@ final class JITController {
             try jitEnabler.enableJIT(forPID: pid, hasTXMSupport: hasTXMSupport())
             diagLog("reattached to pid \(pid)")
         } catch {
+            let nsError = error as NSError
+            if nsError.code == Int(ESRCH) || (kill(pid, 0) != 0 && errno == ESRCH) {
+                diagLog("reattach skipped pid \(pid): process exited")
+                attachQueue.async {
+                    self.pendingReattachPIDs.remove(pid)
+                    self.deferredReattachPIDs.remove(pid)
+                    self.reattachCounts[pid] = nil
+                    self.lastReattach[pid] = nil
+                    self.attachedPIDs.remove(pid)
+                }
+                return
+            }
             diagLog("reattach failed pid \(pid): \(error.localizedDescription)")
             attachQueue.async { self.scheduleReattach(pid: pid) }
         }

@@ -15,6 +15,7 @@
 #include <errno.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -409,7 +410,7 @@ void runDebugService(int32_t pid, DebugSession *session) {
     free(session);
     
     // On TXM a tab process without its debugger stalls or crashes at its next JIT allocation.
-    if (lost) {
+    if (lost && (kill(pid, 0) == 0 || errno != ESRCH)) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"ReynardJITSessionLost" object:nil userInfo:@{@"pid": @(pid)}];
     }
 }
