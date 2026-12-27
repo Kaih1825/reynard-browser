@@ -91,6 +91,7 @@ jobs:
           sed -i 's/^IPHONEOS_DEPLOYMENT_TARGET = .*/IPHONEOS_DEPLOYMENT_TARGET = 15.0/' browser/Configuration/Reynard.xcconfig
           printf '\nOTHER_LDFLAGS = $(inherited) -lswift_Concurrency\n' >> browser/Configuration/Reynard.xcconfig
           # Guard bitcode_strip/codesign when libswift_Concurrency.dylib isn't embedded (iOS 15+).
+          # Also drop the iOS 13-only call in main.swift (obsoleted: 14.0 fails under iOS 15.0 target).
           python3 - <<'PY'
           p = "tools/release/build-app.sh"
           s = open(p).read()
@@ -102,6 +103,14 @@ jobs:
           \tfi'''
           assert old in s, "bitcode_strip block not found"
           open(p, "w").write(s.replace(old, new, 1))
+          p2 = "browser/Reynard/main.swift"
+          s2 = open(p2).read()
+          old2 = '''if #unavailable(iOS 14.0),
+             getEntitlementValue("com.apple.private.security.no-sandbox") {
+              configureUnsandboxedAppDataDirectories()
+          }'''
+          assert old2 in s2, "unsandboxed block not found"
+          open(p2, "w").write(s2.replace(old2, "", 1))
           PY
           rm -rf "$TMP"
           echo "=== Gecko dist ready $(date -u +%H:%M:%S) ==="
