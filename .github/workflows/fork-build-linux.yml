@@ -40,7 +40,7 @@ jobs:
 
       - name: Restore compiled fork dependencies
         id: deps-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             browser/Reynard/ThirdParty/idevice
@@ -80,9 +80,23 @@ jobs:
           MILESTONE="$(sed -n 's/^Milestone=//p' engine/firefox/obj-aarch64-apple-ios/dist/bin/platform.ini)"
           printf '#import "GeckoRuntimeBridge.h"\n@implementation GeckoRuntimeBridge\n+ (NSString *)version { return @"%s"; }\n@end\n' "$MILESTONE" > browser/GeckoView/Runtime/GeckoRuntimeBridge.mm
           printf '#import "WebRequestErrorBridge.h"\n@implementation WebRequestErrorBridge\n+ (NSString *)loadErrorNameForCode:(uint32_t)code errorClass:(NSInteger)errorClass { return @""; }\n@end\n' > browser/GeckoView/Support/WebRequestErrorBridge.mm
-          # Ensure Xcode 27.3 links libswift_Concurrency (for _swift_task_deinitOnExecutor
-          # emitted with SWIFT_DEFAULT_ACTOR_ISOLATION=MainActor on iOS 13.0 target).
-          printf '\nOTHER_LDFLAGS = $(inherited) -lswift_Concurrency\n' >> browser/Configuration/Reynard.xcconfig
+          # Target iOS 15.0 on Xcode 27.3 so ld links against the OS libswift_Concurrency.tbd
+          # (which exports _swift_task_deinitOnExecutor) instead of redirecting <15.0 to the
+          # back-deploy dylib via $ld$previous$...$7.0$15.0$$.
+          sed -i 's/^IPHONEOS_DEPLOYMENT_TARGET = .*/IPHONEOS_DEPLOYMENT_TARGET = 15.0/' browser/Configuration/Reynard.xcconfig
+          # Guard bitcode_strip/codesign when libswift_Concurrency.dylib isn't embedded (iOS 15+).
+          python3 - <<'PY'
+          p = "tools/release/build-app.sh"
+          s = open(p).read()
+          old = '''\txcrun bitcode_strip "$SWIFT_CONCURRENCY_PATH" -r -o "$SWIFT_CONCURRENCY_PATH"
+          \t/usr/bin/codesign --force --sign - --verbose "$SWIFT_CONCURRENCY_PATH"'''
+          new = '''\tif [ -f "$SWIFT_CONCURRENCY_PATH" ]; then
+          \t\txcrun bitcode_strip "$SWIFT_CONCURRENCY_PATH" -r -o "$SWIFT_CONCURRENCY_PATH"
+          \t\t/usr/bin/codesign --force --sign - --verbose "$SWIFT_CONCURRENCY_PATH"
+          \tfi'''
+          assert old in s, "bitcode_strip block not found"
+          open(p, "w").write(s.replace(old, new, 1))
+          PY
           rm -rf "$TMP"
           echo "=== Gecko dist ready $(date -u +%H:%M:%S) ==="
 
@@ -112,10 +126,6 @@ jobs:
             else
               echo "=== Reusing cached deps $(date -u +%H:%M:%S) ==="
             fi
-            echo "=== Checking libswift_Concurrency $(date -u +%H:%M:%S) ==="
-            SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-            ls -la "$SDK/usr/lib/swift/libswift_Concurrency"* || true
-            grep -c "swift_task_deinitOnExecutor" "$SDK/usr/lib/swift/libswift_Concurrency.tbd" || true
             echo "=== build-app.sh $(date -u +%H:%M:%S) ==="
             REYNARD_BUILD="${{ inputs.build_number || github.run_number }}" ./tools/release/build-app.sh --no-signing
             echo "=== create-ipa.sh $(date -u +%H:%M:%S) ==="
@@ -141,6 +151,17 @@ jobs:
         env:
           CLEANUP: ${{ steps.guest.outputs.cleanup }}
         run: bash "$CLEANUP"
+
+      - name: Save compiled fork dependencies
+        if: always() && steps.deps-cache.outputs.cache-hit != 'true' && hashFiles('browser/ReynardBitwarden/libreynard_bitwarden.a', 'browser/Reynard/ThirdParty/idevice/libidevice_ffi.a') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            browser/Reynard/ThirdParty/idevice
+            browser/Reynard/ThirdParty/ZIPFoundation
+            browser/MozillaSync
+            browser/ReynardBitwarden
+          key: reynard-linux-deps-${{ hashFiles('tools/development/build-deps.sh', 'tools/development/build-sync.sh', 'tools/ci/fork-deps.sh', 'tools/local-build/reynard-bitwarden/Cargo.lock') }}
 
       - name: Upload Reynard-linux.ipa
         uses: actions/upload-artifact@v4
