@@ -59,6 +59,11 @@ jobs:
           unzip -q "$TMP/Reynard.ipa" "Payload/Reynard.app/Frameworks/*" -d "$TMP"
           FW="$TMP/Payload/Reynard.app/Frameworks"
           cp -fL "$FW"/XUL "$FW"/*.dylib engine/firefox/obj-aarch64-apple-ios/dist/bin/
+          # Never copy Xcode's back-deployed libswift*.dylib into dist/bin/: GeckoView
+          # puts -L$GECKO_DIST/bin before -L/usr/lib/swift, which shadows the SDK's
+          # libswift_Concurrency.tbd and drops newer symbols like _swift_task_deinitOnExecutor.
+          rm -f engine/firefox/obj-aarch64-apple-ios/dist/bin/libswift*.dylib
+          ls -la engine/firefox/obj-aarch64-apple-ios/dist/bin/
           rsync -a --exclude default-theme "$FW/GeckoView.framework/Frameworks/" engine/firefox/obj-aarch64-apple-ios/dist/bin/
           cp -RfL "$FW/GeckoView.framework/Frameworks/default-theme/." engine/firefox/toolkit/mozapps/extensions/default-theme/
           cp -f "$FW/GeckoView.framework/GeckoView" "$RUNNER_TEMP/GeckoView.real"
@@ -141,43 +146,13 @@ jobs:
             open(p, "w").write(t.replace(old, new))
             print(f"Patched {n} targets blocks in {p}")
             PY
-            echo "=== Diagnosing libswift_Concurrency resolution $(date -u +%H:%M:%S) ==="
-            find /Applications/Xcode.app /usr/lib -name '*libswift_Concurrency*' 2>/dev/null || true
-            head -n 20 "$SDK/usr/lib/swift/libswift_Concurrency.tbd"
-            grep -n -E 'targets:|\$ld\$|install-name:|swift-abi-version:|allowable-clients:|_swift_task_deinitOnExecutor|reexports:' "$SDK/usr/lib/swift/libswift_Concurrency.tbd" || true
+            echo "=== Verifying libswift_Concurrency link with dist/bin $(date -u +%H:%M:%S) ==="
             printf 'extern void swift_task_deinitOnExecutor(void);\nvoid test_fn(void){ swift_task_deinitOnExecutor(); }\n' > /tmp/deinit_test.c
-            if ! xcrun clang -target arm64-apple-ios15.0 -dynamiclib -isysroot "$SDK" \
-                -L"$TOOLCHAIN_USR/lib/swift/iphoneos" -L/usr/lib/swift -lswift_Concurrency \
-                -Wl,-v -Wl,-t /tmp/deinit_test.c -o /tmp/deinit_test.dylib; then
-              echo "=== Direct link failed; testing auxiliary TBD stub for _swift_task_deinitOnExecutor ==="
-              cat > /tmp/libswift_Concurrency_deinit_fix.tbd <<'TBD'
-            --- !tapi-tbd
-            tbd-version:     4
-            targets:         [ arm64-ios, arm64e-ios ]
-            install-name:    '/usr/lib/swift/libswift_Concurrency.dylib'
-            current-version: 0
-            swift-abi-version: 7
-            exports:
-              - targets:         [ arm64-ios, arm64e-ios ]
-                symbols:         [ _swift_task_deinitOnExecutor ]
-            ...
-            TBD
-              xcrun clang -target arm64-apple-ios15.0 -dynamiclib -isysroot "$SDK" \
-                -L"$TOOLCHAIN_USR/lib/swift/iphoneos" -L/usr/lib/swift -lswift_Concurrency \
-                /tmp/libswift_Concurrency_deinit_fix.tbd \
-                /tmp/deinit_test.c -o /tmp/deinit_test.dylib
-              echo "=== Auxiliary TBD stub link succeeded ==="
-              python3 - <<'PY'
-            p = "browser/Configuration/Reynard.xcconfig"
-            s = open(p).read()
-            old = "OTHER_LDFLAGS = $(inherited) -lswift_Concurrency"
-            new = "OTHER_LDFLAGS = $(inherited) -lswift_Concurrency /tmp/libswift_Concurrency_deinit_fix.tbd"
-            assert old in s, "OTHER_LDFLAGS line not found"
-            open(p, "w").write(s.replace(old, new, 1))
-            PY
-            else
-              echo "=== Direct link succeeded ==="
-            fi
+            xcrun clang -target arm64-apple-ios15.0 -dynamiclib -isysroot "$SDK" \
+              -L/work/workspace/engine/firefox/obj-aarch64-apple-ios/dist/bin \
+              -L"$TOOLCHAIN_USR/lib/swift/iphoneos" -L/usr/lib/swift -lswift_Concurrency \
+              /tmp/deinit_test.c -o /tmp/deinit_test.dylib
+            echo "=== Direct link succeeded ==="
             rm -f /tmp/deinit_test.c /tmp/deinit_test.dylib
             echo "=== build-app.sh $(date -u +%H:%M:%S) ==="
             REYNARD_BUILD="${{ inputs.build_number || github.run_number }}" ./tools/release/build-app.sh --no-signing
