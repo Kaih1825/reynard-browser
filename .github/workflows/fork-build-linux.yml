@@ -38,6 +38,17 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Restore compiled fork dependencies
+        id: deps-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            browser/Reynard/ThirdParty/idevice
+            browser/Reynard/ThirdParty/ZIPFoundation
+            browser/MozillaSync
+            browser/ReynardBitwarden
+          key: reynard-linux-deps-${{ hashFiles('tools/development/build-deps.sh', 'tools/development/build-sync.sh', 'tools/ci/fork-deps.sh', 'tools/local-build/reynard-bitwarden/Cargo.lock') }}
+
       - name: Prepare Gecko dist from sidestore release IPA
         run: |
           set -euo pipefail
@@ -69,7 +80,9 @@ jobs:
           MILESTONE="$(sed -n 's/^Milestone=//p' engine/firefox/obj-aarch64-apple-ios/dist/bin/platform.ini)"
           printf '#import "GeckoRuntimeBridge.h"\n@implementation GeckoRuntimeBridge\n+ (NSString *)version { return @"%s"; }\n@end\n' "$MILESTONE" > browser/GeckoView/Runtime/GeckoRuntimeBridge.mm
           printf '#import "WebRequestErrorBridge.h"\n@implementation WebRequestErrorBridge\n+ (NSString *)loadErrorNameForCode:(uint32_t)code errorClass:(NSInteger)errorClass { return @""; }\n@end\n' > browser/GeckoView/Support/WebRequestErrorBridge.mm
-          ls -la engine/firefox/obj-aarch64-apple-ios/dist/include/GeckoView/
+          # Ensure Xcode 27.3 links libswift_Concurrency (for _swift_task_deinitOnExecutor
+          # emitted with SWIFT_DEFAULT_ACTOR_ISOLATION=MainActor on iOS 13.0 target).
+          printf '\nOTHER_LDFLAGS = $(inherited) -lswift_Concurrency\n' >> browser/Configuration/Reynard.xcconfig
           rm -rf "$TMP"
           echo "=== Gecko dist ready $(date -u +%H:%M:%S) ==="
 
@@ -79,26 +92,30 @@ jobs:
         with:
           enable-network: "true"
           prepare-swiftpm: "false"
+          toolchain-extras-asset: ""
           timeout: "2400"
           command: |
             set -euo pipefail
             cd /work/workspace
             echo "=== Guest start $(date -u +%H:%M:%S) ==="
-            for tool in zsh bash git curl python3 unzip zip ar shasum clang swiftc xcodebuild plutil codesign bitcode_strip cargo rustup; do
-              printf "%-14s %s\n" "$tool:" "$(command -v "$tool" || echo MISSING)"
-            done
-            if ! command -v cargo >/dev/null 2>&1; then
-              echo "=== Installing Rust inside guest $(date -u +%H:%M:%S) ==="
-              curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --target aarch64-apple-ios
+            if [ "${{ steps.deps-cache.outputs.cache-hit }}" != "true" ]; then
+              if ! command -v cargo >/dev/null 2>&1; then
+                echo "=== Installing Rust inside guest $(date -u +%H:%M:%S) ==="
+                curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --target aarch64-apple-ios
+              fi
+              export PATH="$HOME/.cargo/bin:$PATH"
+              rustup target add aarch64-apple-ios || true
+              echo "=== build-deps.sh $(date -u +%H:%M:%S) ==="
+              ./tools/development/build-deps.sh
+              echo "=== fork-deps.sh $(date -u +%H:%M:%S) ==="
+              ./tools/ci/fork-deps.sh
+            else
+              echo "=== Reusing cached deps $(date -u +%H:%M:%S) ==="
             fi
-            export PATH="$HOME/.cargo/bin:$PATH"
-            rustup target add aarch64-apple-ios || true
-            rustc --version
-            cargo --version
-            echo "=== build-deps.sh $(date -u +%H:%M:%S) ==="
-            ./tools/development/build-deps.sh
-            echo "=== fork-deps.sh $(date -u +%H:%M:%S) ==="
-            ./tools/ci/fork-deps.sh
+            echo "=== Checking libswift_Concurrency $(date -u +%H:%M:%S) ==="
+            SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+            ls -la "$SDK/usr/lib/swift/libswift_Concurrency"* || true
+            grep -c "swift_task_deinitOnExecutor" "$SDK/usr/lib/swift/libswift_Concurrency.tbd" || true
             echo "=== build-app.sh $(date -u +%H:%M:%S) ==="
             REYNARD_BUILD="${{ inputs.build_number || github.run_number }}" ./tools/release/build-app.sh --no-signing
             echo "=== create-ipa.sh $(date -u +%H:%M:%S) ==="
