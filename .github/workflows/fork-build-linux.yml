@@ -119,3 +119,5 @@ jobs:
           gh release view sidestore >/dev/null 2>&1 ||
             gh release create sidestore --target "$GITHUB_SHA" --title "SideStore builds" --notes "Latest cloud build."
           gh release upload sidestore dist/Reynard.ipa dist/source.json --clobber
+
+# Trigger comparison run
