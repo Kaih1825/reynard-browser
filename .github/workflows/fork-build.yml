@@ -30,7 +30,8 @@ concurrency:
 jobs:
   gecko-1:
     name: Build Gecko (1/3)
-    if: ${{ !inputs.gecko_run_id }}
+    # Reuse cached Gecko dist 51665355310 on push to avoid a 2h rebuild when only packaging.
+    if: ${{ !inputs.gecko_run_id && github.event_name == 'workflow_dispatch' }}
     uses: ./.github/workflows/build-gecko.yml
     with:
       checkout_ref: ${{ github.sha }}
@@ -61,7 +62,7 @@ jobs:
     name: Package and publish
     needs: [gecko-1, gecko-2, gecko-3]
     if: ${{ !cancelled() && !failure() }}
-    runs-on: xcode-27
+    runs-on: macos-26
     permissions:
       contents: write
     defaults:
@@ -73,10 +74,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Xcode
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '27.2'
+      - name: Show Xcode version
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          xcodebuild -version
 
       - name: Install Rust for iOS
         uses: dtolnay/rust-toolchain@stable
@@ -92,7 +93,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/gecko-dist.tar
-          key: gecko-dist-${{ inputs.gecko_run_id || github.run_id }}-standard
+          key: gecko-dist-${{ inputs.gecko_run_id || '51665355310' }}-standard
           fail-on-cache-miss: true
 
       - name: Extract Gecko dist
