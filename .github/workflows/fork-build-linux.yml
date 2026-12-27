@@ -1,0 +1,117 @@
+name: Fork build (ARM64 Linux / iDroid)
+
+# Experimental side-by-side comparison against fork-build.yml (xcode-27).
+# Uses owngoal-dev/xcodebuild-linux-action-arm64 on free ubuntu-24.04-arm runners.
+on:
+  workflow_dispatch:
+    inputs:
+      gecko_run_id:
+        description: Reuse the engine cached by this run instead of compiling Gecko
+        default: '51665355310'
+        type: string
+      build_number:
+        description: Build number to embed (default is the run number)
+        default: ''
+        type: string
+      publish:
+        description: Also upload to the sidestore release (off by default for comparison)
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-build-linux
+  cancel-in-progress: true
+
+jobs:
+  app-linux:
+    name: Build via iDroid (ubuntu-24.04-arm)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Restore Gecko dist
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/gecko-dist.tar
+          key: gecko-dist-${{ inputs.gecko_run_id }}-standard
+          fail-on-cache-miss: true
+
+      - name: Extract Gecko dist
+        run: |
+          echo "Start extracting gecko-dist at $(date -u +%H:%M:%S)"
+          tar -xpf "$RUNNER_TEMP/gecko-dist.tar"
+          echo "Done extracting gecko-dist at $(date -u +%H:%M:%S)"
+
+      - name: Setup Xcode 27.3 on ARM64 Linux (iDroid) & build
+        id: guest
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@v1
+        with:
+          enable-network: "true"
+          prepare-swiftpm: "false"
+          timeout: "2400"
+          command: |
+            set -euo pipefail
+            cd /work/workspace
+            echo "=== Guest start $(date -u +%H:%M:%S) ==="
+            for tool in zsh bash git curl python3 unzip zip ar shasum clang swiftc xcodebuild plutil codesign bitcode_strip cargo rustup; do
+              printf "%-14s %s\n" "$tool:" "$(command -v "$tool" || echo MISSING)"
+            done
+            if ! command -v cargo >/dev/null 2>&1; then
+              echo "=== Installing Rust inside guest $(date -u +%H:%M:%S) ==="
+              curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --target aarch64-apple-ios
+              export PATH="$HOME/.cargo/bin:$PATH"
+            else
+              export PATH="$HOME/.cargo/bin:$PATH"
+              rustup target add aarch64-apple-ios || true
+            fi
+            rustc --version
+            cargo --version
+            echo "=== build-deps.sh $(date -u +%H:%M:%S) ==="
+            ./tools/development/build-deps.sh
+            echo "=== fork-deps.sh $(date -u +%H:%M:%S) ==="
+            ./tools/ci/fork-deps.sh
+            echo "=== build-app.sh $(date -u +%H:%M:%S) ==="
+            REYNARD_BUILD="${{ inputs.build_number || github.run_number }}" ./tools/release/build-app.sh --no-signing
+            echo "=== create-ipa.sh $(date -u +%H:%M:%S) ==="
+            ./tools/release/create-ipa.sh
+            echo "=== Guest done $(date -u +%H:%M:%S) ==="
+
+      - name: Finish IPA on Linux
+        run: |
+          echo "=== finish-ipa.sh $(date -u +%H:%M:%S) ==="
+          ./tools/ci/finish-ipa.sh dist/Reynard.ipa
+          ls -lh dist/Reynard.ipa
+
+      - name: Unmount guest workspace
+        if: always() && steps.guest.outputs.cleanup != ''
+        env:
+          CLEANUP: ${{ steps.guest.outputs.cleanup }}
+        run: bash "$CLEANUP"
+
+      - name: Upload Reynard-linux.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reynard-linux.ipa
+          path: dist/Reynard.ipa
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Publish SideStore source (optional)
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+        run: |
+          python3 tools/ci/source.py dist/Reynard.ipa "$BUILD_NUMBER" dist/source.json
+          gh release view sidestore >/dev/null 2>&1 ||
+            gh release create sidestore --target "$GITHUB_SHA" --title "SideStore builds" --notes "Latest cloud build."
+          gh release upload sidestore dist/Reynard.ipa dist/source.json --clobber
