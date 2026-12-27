@@ -80,10 +80,9 @@ jobs:
           MILESTONE="$(sed -n 's/^Milestone=//p' engine/firefox/obj-aarch64-apple-ios/dist/bin/platform.ini)"
           printf '#import "GeckoRuntimeBridge.h"\n@implementation GeckoRuntimeBridge\n+ (NSString *)version { return @"%s"; }\n@end\n' "$MILESTONE" > browser/GeckoView/Runtime/GeckoRuntimeBridge.mm
           printf '#import "WebRequestErrorBridge.h"\n@implementation WebRequestErrorBridge\n+ (NSString *)loadErrorNameForCode:(uint32_t)code errorClass:(NSInteger)errorClass { return @""; }\n@end\n' > browser/GeckoView/Support/WebRequestErrorBridge.mm
-          # Target iOS 15.0 + explicit -lswift_Concurrency on Xcode 27.3 so ld links
-          # against the OS libswift_Concurrency.tbd (which exports _swift_task_deinitOnExecutor)
-          # instead of redirecting <15.0 to the back-deploy dylib via $ld$previous$...$7.0$15.0$$.
-          sed -i 's/^IPHONEOS_DEPLOYMENT_TARGET = .*/IPHONEOS_DEPLOYMENT_TARGET = 15.0/' browser/Configuration/Reynard.xcconfig
+          # Target iOS 26.0 on Xcode 27.3 (user device is iOS 27.3.1) so ld never
+          # redirects libswift_Concurrency or hides _swift_task_deinitOnExecutor.
+          sed -i 's/^IPHONEOS_DEPLOYMENT_TARGET = .*/IPHONEOS_DEPLOYMENT_TARGET = 26.0/' browser/Configuration/Reynard.xcconfig
           printf '\nOTHER_LDFLAGS = $(inherited) -lswift_Concurrency\n' >> browser/Configuration/Reynard.xcconfig
           # Guard bitcode_strip/codesign when libswift_Concurrency.dylib isn't embedded (iOS 15+).
           python3 - <<'PY'
@@ -129,8 +128,10 @@ jobs:
             fi
             echo "=== Diagnosing libswift_Concurrency $(date -u +%H:%M:%S) ==="
             SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-            grep -n 'ld\$' "$SDK/usr/lib/swift/libswift_Concurrency.tbd" || true
-            ls -la /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift*/iphoneos/libswift_Concurrency* 2>/dev/null || true
+            grep -n -C 2 'swift_task_deinitOnExecutor' "$SDK/usr/lib/swift/libswift_Concurrency.tbd" || true
+            ls -la "$SDK/usr/lib/swift/libswift_Concurrency"* /usr/lib/swift/libswift_Concurrency* 2>/dev/null || true
+            echo "=== Checking Xcode 27.3 swift_task_deinitOnExecutor target block ==="
+            python3 -c 'import sys; t=open(sys.argv[1]).read(); i=t.find("swift_task_deinitOnExecutor"); j=t.rfind("targets:",0,i); print(t[j:j+120])' "$SDK/usr/lib/swift/libswift_Concurrency.tbd" || true
             echo "=== build-app.sh $(date -u +%H:%M:%S) ==="
             REYNARD_BUILD="${{ inputs.build_number || github.run_number }}" ./tools/release/build-app.sh --no-signing
             echo "=== create-ipa.sh $(date -u +%H:%M:%S) ==="
