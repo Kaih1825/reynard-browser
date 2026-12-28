@@ -411,7 +411,11 @@ void runDebugService(int32_t pid, DebugSession *session) {
     
     // On TXM a tab process without its debugger stalls or crashes at its next JIT allocation.
     if (lost && (kill(pid, 0) == 0 || errno != ESRCH)) {
-        [NSNotificationCenter.defaultCenter postNotificationName:@"ReynardJITSessionLost" object:nil userInfo:@{@"pid": @(pid)}];
+        NSMutableDictionary *info = [@{@"pid": @(pid)} mutableCopy];
+        if (commandError.localizedDescription.length > 0) {
+            info[@"reason"] = commandError.localizedDescription;
+        }
+        [NSNotificationCenter.defaultCenter postNotificationName:@"ReynardJITSessionLost" object:nil userInfo:info];
     }
 }
 
