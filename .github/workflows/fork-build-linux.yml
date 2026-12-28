@@ -164,7 +164,10 @@ jobs:
             echo "=== Direct link succeeded ==="
             rm -f /tmp/deinit_test.c /tmp/deinit_test.dylib
             echo "=== build-app.sh $(date -u +%H:%M:%S) ==="
-            REYNARD_BUILD="${{ inputs.build_number || github.run_number }}" ./tools/release/build-app.sh --no-signing
+            BUILD_NUMBER="${{ inputs.build_number }}"
+            [ -n "$BUILD_NUMBER" ] || BUILD_NUMBER=$((8 + ${{ github.run_number }}))
+            echo "Embedding build number: $BUILD_NUMBER"
+            REYNARD_BUILD="$BUILD_NUMBER" ./tools/release/build-app.sh --no-signing
             echo "=== create-ipa.sh $(date -u +%H:%M:%S) ==="
             ./tools/release/create-ipa.sh
             echo "=== Guest done $(date -u +%H:%M:%S) ==="
@@ -208,12 +211,26 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-      - name: Publish SideStore source (optional)
-        if: ${{ inputs.publish }}
+      - name: Verify and publish SideStore source
+        if: ${{ inputs.publish || github.event_name == 'push' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+          INPUT_BUILD: ${{ inputs.build_number }}
+          RUN_NUM: ${{ github.run_number }}
         run: |
+          set -euo pipefail
+          unzip -tq dist/Reynard.ipa
+          ENTRIES="$(unzip -Z1 dist/Reynard.ipa)"
+          for req in \
+            "Payload/Reynard.app/Reynard" \
+            "Payload/Reynard.app/Frameworks/GeckoView.framework/GeckoView" \
+            "Payload/Reynard.app/Frameworks/XUL" \
+            "Payload/Reynard.app/PlugIns/Reynard Helper.appex/Reynard Helper" \
+            "Payload/Reynard.app/PlugIns/OpenIn.appex/OpenIn"; do
+            grep -Fxq "$req" <<<"$ENTRIES" || { echo "Missing $req in IPA"; exit 1; }
+          done
+          BUILD_NUMBER="${INPUT_BUILD:-$((8 + RUN_NUM))}"
+          echo "Publishing Build $BUILD_NUMBER to sidestore release"
           python3 tools/ci/source.py dist/Reynard.ipa "$BUILD_NUMBER" dist/source.json
           gh release view sidestore >/dev/null 2>&1 ||
             gh release create sidestore --target "$GITHUB_SHA" --title "SideStore builds" --notes "Latest cloud build."
