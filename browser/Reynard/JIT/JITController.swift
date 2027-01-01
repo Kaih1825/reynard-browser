@@ -65,17 +65,11 @@ final class JITController {
     private var preflightWatchdogs: [Int32: DispatchWorkItem] = [:]
     private var hasHandledFailure = false
     private var lastReconnect = Date.distantPast
-    private var reattachCounts: [Int32: Int] = [:]
-    private var lastReattach: [Int32: Date] = [:]
-    private var pendingReattachPIDs: Set<Int32> = []
     private var deferredReattachPIDs: Set<Int32> = []
-    private var reattachesInFlight: [Int32: UUID] = [:]
     private var isInBackground = false
     private var lastBackgroundedAt: Date?
-    private var lastForegroundAt: Date?
-    private var lastAwayDuration: TimeInterval?
     private var consecutiveAttachRecoveries = 0
-    private var consecutiveUnexpectedEofRestarts = 0
+    private var consecutiveSessionLostRestarts = 0
     private var lastContentRestartAt: Date = .distantPast
     private let maxConsecutiveAttachRecoveries = 3
     private(set) var isJITLessModeActive = false
@@ -152,15 +146,9 @@ final class JITController {
         attachQueue.async {
             self.cancelAllPreflightWatchdogs()
             self.attachedPIDs.removeAll()
-            self.pendingReattachPIDs.removeAll()
             self.deferredReattachPIDs.removeAll()
-            self.reattachesInFlight.removeAll()
-            self.reattachCounts.removeAll()
-            self.lastReattach.removeAll()
-            self.lastForegroundAt = nil
-            self.lastAwayDuration = nil
             self.consecutiveAttachRecoveries = 0
-            self.consecutiveUnexpectedEofRestarts = 0
+            self.consecutiveSessionLostRestarts = 0
             self.lastContentRestartAt = .distantPast
             self.jitEnabler.detachAllJITSessions()
             self.jitEnabler = JITEnabler()
@@ -291,7 +279,6 @@ final class JITController {
                 cancelPreflightWatchdog(for: pid)
                 if attachedPIDs.contains(pid) {
                     consecutiveAttachRecoveries = 0
-                    consecutiveUnexpectedEofRestarts = 0
                 }
                 ReportJITStatusForChild(pid, !isJITLessModeActive, newJITRuntimeInfo())
             }
@@ -392,11 +379,7 @@ final class JITController {
                 self.attachQueue.async {
                     for pid in exitedPIDs {
                         self.cancelPreflightWatchdog(for: pid)
-                        self.reattachesInFlight[pid] = nil
-                        self.pendingReattachPIDs.remove(pid)
                         self.deferredReattachPIDs.remove(pid)
-                        self.reattachCounts[pid] = nil
-                        self.lastReattach[pid] = nil
                         self.attachedPIDs.remove(pid)
                     }
                 }
@@ -428,8 +411,6 @@ final class JITController {
                 if wasBackground {
                     let awayDuration = self.lastBackgroundedAt.map { Date().timeIntervalSince($0) }
                     self.lastBackgroundedAt = nil
-                    self.lastForegroundAt = Date()
-                    self.lastAwayDuration = awayDuration
                     self.flushDeferredReattaches(awayDuration: awayDuration)
                 }
             }
@@ -455,37 +436,10 @@ final class JITController {
             return
         }
         
-        // After a brief trip to the background, debugserver may still be releasing the
-        // dropped session; give it a moment before reattaching.
-        let delay: TimeInterval = (awayDuration ?? .infinity) < 60 ? 0.5 : 0
-        diagLog("resuming deferred reattach in \(Int(delay * 1000))ms for pids \(livePIDs.map(String.init).joined(separator: ","))")
-        
-        let begin = { [weak self] in
-            guard let self, !self.isJITLessModeActive, !self.isInBackground else {
-                if let self, self.isInBackground {
-                    self.deferredReattachPIDs.formUnion(livePIDs)
-                }
-                return
-            }
-            let stillLive = livePIDs.filter { pid in
-                self.attachedPIDs.contains(pid) && (kill(pid, 0) == 0 || errno != ESRCH)
-            }
-            guard !stillLive.isEmpty else {
-                return
-            }
-            // After backgrounding, the pre-background tunnel is almost always dead.
-            // Start fresh once for all deferred sessions instead of hitting BrokenPipe first.
-            self.replaceJITEnabler()
-            for pid in stillLive {
-                self.scheduleReattach(pid: pid)
-            }
-        }
-        
-        if delay > 0 {
-            attachQueue.asyncAfter(deadline: .now() + delay, execute: begin)
-        } else {
-            begin()
-        }
+        // Device logs show reattaching pre-background tab processes either stalls on
+        // vAttach (< 70s away) or frequently leaves tabs stuck at progress 15 (~19% swipe-aways
+        // vs 0% on fresh launches). Fresh attaches succeed reliably in ~1.1s.
+        restartContentProcesses(reason: "deferred session loss (\(livePIDs.count) pids, away \(Int(awayDuration ?? 0))s)")
     }
     
     @objc private func handleDiagMessage(_ notification: Notification) {
@@ -508,175 +462,37 @@ final class JITController {
                 return
             }
             
-            diagLog("debugger lost pid \(pid)")
-            if !self.isInBackground && reason.contains("UnexpectedEof") {
-                self.handleUnexpectedEof(pid: pid)
-                return
-            }
-            self.scheduleReattach(pid: pid)
-        }
-    }
-    
-    // Runs on attachQueue.
-    private func shortBackgroundDelay() -> TimeInterval {
-        guard let foregroundAt = lastForegroundAt, (lastAwayDuration ?? .infinity) < 60 else {
-            return 0
-        }
-        return max(0, 0.5 - Date().timeIntervalSince(foregroundAt))
-    }
-    
-    // Runs on attachQueue. Device logs show reattach after UnexpectedEof stalls on
-    // vAttach until timeout rather than recovering; restart tab processes right away.
-    private func handleUnexpectedEof(pid: Int32) {
-        guard attachedPIDs.contains(pid), !isJITLessModeActive else {
-            return
-        }
-        if Date().timeIntervalSince(lastContentRestartAt) < 5 {
-            consecutiveUnexpectedEofRestarts += 1
-        } else {
-            consecutiveUnexpectedEofRestarts = 1
-        }
-        if consecutiveUnexpectedEofRestarts >= maxConsecutiveAttachRecoveries {
-            diagLog("repeated UnexpectedEof pid \(pid) (\(consecutiveUnexpectedEofRestarts)/\(maxConsecutiveAttachRecoveries)); disabling JIT")
-            handleJITFailure(error: NSError(
-                domain: "Reynard.JIT",
-                code: Int(ECONNRESET),
-                userInfo: [NSLocalizedDescriptionKey: "Debug connection kept dropping (UnexpectedEof)."]
-            ))
-            return
-        }
-        restartContentProcesses(reason: "UnexpectedEof pid \(pid) (\(consecutiveUnexpectedEofRestarts)/\(maxConsecutiveAttachRecoveries))")
-    }
-    
-    // Runs on attachQueue.
-    private func scheduleReattach(pid: Int32) {
-        guard !pendingReattachPIDs.contains(pid), reattachesInFlight[pid] == nil else {
-            return
-        }
-        
-        // Don't start a new tunnel or send vAttach while iOS is suspending the app;
-        // wait until returning to the foreground.
-        if isInBackground {
-            deferredReattachPIDs.insert(pid)
-            return
-        }
-        
-        if Date().timeIntervalSince(lastReattach[pid] ?? .distantPast) > 60 {
-            reattachCounts[pid] = 0
-        }
-        let count = reattachCounts[pid] ?? 0
-        
-        // About half a minute of refusals. Stop just the stuck tab process if possible,
-        // falling back to restarting all tab processes only if iOS blocks direct kill.
-        guard count < 10 else {
-            terminateStuckProcess(pid: pid, reason: "giving up on pid \(pid)")
-            return
-        }
-        reattachCounts[pid] = count + 1
-        pendingReattachPIDs.insert(pid)
-        
-        // The first attempt is immediate unless we just returned from a short trip to
-        // the background (where BrokenPipe can arrive just after WillEnterForeground).
-        let delay: TimeInterval = count == 0 ? shortBackgroundDelay() : 3
-        attachQueue.asyncAfter(deadline: .now() + delay) {
-            self.pendingReattachPIDs.remove(pid)
-            guard !self.isJITLessModeActive,
-                  self.attachedPIDs.contains(pid),
-                  kill(pid, 0) == 0 || errno != ESRCH else {
-                return
-            }
+            diagLog("debugger lost pid \(pid)\(reason.isEmpty ? "" : ": \(reason)")")
             if self.isInBackground {
                 self.deferredReattachPIDs.insert(pid)
                 return
             }
-            self.lastReattach[pid] = Date()
-            
-            // The connection the session used may be dead, so start from a new one.
-            // Sessions lost together share it.
-            if Date().timeIntervalSince(self.lastReconnect) > 5 {
-                self.replaceJITEnabler()
-            }
-            let jitEnabler = self.jitEnabler
-            let attempt = UUID()
-            self.reattachesInFlight[pid] = attempt
-            self.attachWorkQueue.async { self.reattach(pid: pid, attempt: attempt, using: jitEnabler) }
-            self.scheduleReattachTimeout(pid: pid, attempt: attempt)
+            self.handleSessionLostInForeground(pid: pid, reason: reason)
         }
     }
     
-    private func reattach(pid: Int32, attempt: UUID, using jitEnabler: JITEnabler) {
-        defer {
-            attachQueue.async {
-                if self.reattachesInFlight[pid] == attempt {
-                    self.reattachesInFlight[pid] = nil
-                }
-            }
-        }
-        
-        do {
-            try jitEnabler.enableJIT(forPID: pid, hasTXMSupport: hasTXMSupport())
-            diagLog("reattached to pid \(pid)")
-            attachQueue.async {
-                if self.attachedPIDs.contains(pid) {
-                    self.consecutiveAttachRecoveries = 0
-                    self.consecutiveUnexpectedEofRestarts = 0
-                }
-            }
-        } catch {
-            let nsError = error as NSError
-            if nsError.code == Int(ESRCH) || (kill(pid, 0) != 0 && errno == ESRCH) {
-                diagLog("reattach skipped pid \(pid): process exited")
-                attachQueue.async {
-                    self.pendingReattachPIDs.remove(pid)
-                    self.deferredReattachPIDs.remove(pid)
-                    self.reattachCounts[pid] = nil
-                    self.lastReattach[pid] = nil
-                    self.attachedPIDs.remove(pid)
-                }
-                return
-            }
-            diagLog("reattach failed pid \(pid): \(error.localizedDescription)")
-            attachQueue.async {
-                if !self.isInBackground && nsError.localizedDescription.contains("UnexpectedEof") {
-                    self.handleUnexpectedEof(pid: pid)
-                    return
-                }
-                self.scheduleReattach(pid: pid)
-            }
-        }
-    }
-    
-    // Runs on attachQueue. Kills only the stuck process when possible so newly
-    // launched healthy tabs aren't dragged down with it.
-    private func terminateStuckProcess(pid: Int32, reason: String) {
-        let forgetPID = {
-            self.reattachesInFlight[pid] = nil
-            self.pendingReattachPIDs.remove(pid)
-            self.deferredReattachPIDs.remove(pid)
-            self.reattachCounts[pid] = nil
-            self.lastReattach[pid] = nil
-            self.attachedPIDs.remove(pid)
-        }
-        
-        if kill(pid, 0) != 0 && errno == ESRCH {
-            diagLog("\(reason), pid already exited")
-            forgetPID()
+    // Runs on attachQueue. Restart tab processes instead of reattaching old PIDs:
+    // fresh attaches succeed consistently in ~1.1s without vAttach hangs or blank tabs.
+    private func handleSessionLostInForeground(pid: Int32, reason: String) {
+        guard attachedPIDs.contains(pid), !isJITLessModeActive else {
             return
         }
-        
-        if kill(pid, SIGKILL) == 0 {
-            diagLog("\(reason), killed pid \(pid) only")
-            forgetPID()
+        if Date().timeIntervalSince(lastContentRestartAt) < 5 {
+            consecutiveSessionLostRestarts += 1
+        } else {
+            consecutiveSessionLostRestarts = 1
+        }
+        if consecutiveSessionLostRestarts >= maxConsecutiveAttachRecoveries {
+            diagLog("repeated session loss pid \(pid) (\(consecutiveSessionLostRestarts)/\(maxConsecutiveAttachRecoveries)): \(reason); disabling JIT")
+            handleJITFailure(error: NSError(
+                domain: "Reynard.JIT",
+                code: Int(ECONNRESET),
+                userInfo: [NSLocalizedDescriptionKey: reason.isEmpty ? "Debug connection kept dropping." : reason]
+            ))
             return
         }
-        
-        if errno == ESRCH {
-            diagLog("\(reason), pid already exited")
-            forgetPID()
-            return
-        }
-        
-        restartContentProcesses(reason: "\(reason), kill(\(pid)) failed errno \(errno)")
+        let suffix = reason.isEmpty ? "" : " (\(reason))"
+        restartContentProcesses(reason: "session lost pid \(pid) (\(consecutiveSessionLostRestarts)/\(maxConsecutiveAttachRecoveries))\(suffix)")
     }
     
     // Runs on attachQueue.
@@ -684,35 +500,11 @@ final class JITController {
         diagLog("\(reason), restarting tab processes")
         lastContentRestartAt = Date()
         cancelAllPreflightWatchdogs()
-        reattachesInFlight.removeAll()
-        pendingReattachPIDs.removeAll()
         deferredReattachPIDs.removeAll()
-        reattachCounts.removeAll()
-        lastReattach.removeAll()
         attachedPIDs.removeAll()
         jitEnabler.detachAllJITSessions()
         replaceJITEnabler()
         KillContentProcesses()
-    }
-    
-    // Attaching has no timeout of its own: debugserver can leave vAttach unanswered
-    // for minutes, with the tab stuck the whole time. Successful reattaches in device
-    // logs take 1.2–2.0s, so 4s cuts black-screen stalls in half with 2x headroom.
-    private func scheduleReattachTimeout(pid: Int32, attempt: UUID) {
-        afterForegroundRunning(
-            seconds: 4,
-            on: attachQueue,
-            isCancelled: { [weak self] in
-                guard let self else { return true }
-                return self.reattachesInFlight[pid] != attempt
-                    || !self.attachedPIDs.contains(pid)
-                    || self.isJITLessModeActive
-            },
-            execute: { [weak self] in
-                guard let self else { return }
-                self.terminateStuckProcess(pid: pid, reason: "reattach timed out pid \(pid)")
-            }
-        )
     }
     
     private func schedulePreflightWatchdog(for pid: Int32) {
