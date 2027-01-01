@@ -472,15 +472,9 @@ final class ToolbarController: NSObject, UIGestureRecognizerDelegate {
     
     @objc private func keyboardWillShow(_ notification: Notification) {
         isKeyboardVisible = true
-        let minimizesForPageKeyboard =
-        contentView.isPageFirstResponder && usesMinimizer && !toolbarMinimizerUsesTopLayout
-        guard !expandsOnKeyboardHide, minimizesForPageKeyboard else {
-            return
-        }
-        expandsOnKeyboardHide = !isMinimized && !browserChrome.isShowingFindInPage
-        if !isMinimized {
-            setMinimized(true, animated: true)
-        }
+        // Keep the bottom toolbar height fixed while the keyboard is shown so
+        // GeckoView does not emit a stream of viewport resize events that make
+        // extension inline autofill menus (e.g. Bitwarden) hide and reappear.
     }
     
     @objc private func keyboardWillHide(_ notification: Notification) {
